@@ -62,7 +62,8 @@ jobs:
         shell: bash
         run: |
           CGO_ENABLED=0 go build -ldflags "-s -w -X github.com/maoyeedy/unilaunch/internal/cli.Version=${{ steps.version.outputs.version }}" -o /tmp/unilaunch ./cmd/unilaunch
-          /tmp/unilaunch --version | grep -Fx "unilaunch ${{ steps.version.outputs.version#v }}"
+          VER="${{ steps.version.outputs.version }}"
+          /tmp/unilaunch --version | grep -Fx "unilaunch ${VER#v}"
 
       - name: Upload artifacts (dry run)
         if: github.event_name == 'workflow_dispatch'
