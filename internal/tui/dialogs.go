@@ -301,7 +301,7 @@ func unityProject(version string) string {
 
 func (d *addDialog) height(screenH int) int { return min(18, screenH-6) }
 func (d *addDialog) visible(screenH int) int {
-	return max(1, d.height(screenH)-6)
+	return max(1, d.height(screenH)-5)
 }
 
 func (d *addDialog) draw(f *ui.Frame, m Model) {
@@ -322,6 +322,10 @@ func (d *addDialog) draw(f *ui.Frame, m Model) {
 	f.Put(in.Min.X, in.Min.Y+1, st.Render(ui.Truncate(msg, w)))
 
 	top := in.Min.Y + 3
+	maxOff := max(0, len(d.rows)-d.visible(m.h))
+	if d.list.off > maxOff {
+		d.list.off = maxOff
+	}
 	for i := d.list.off; i < min(len(d.rows), d.list.off+d.visible(m.h)); i++ {
 		row, base := d.rows[i], t.Text(ui.None)
 		tag := t.Tag()

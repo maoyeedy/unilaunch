@@ -9,14 +9,14 @@
     Bolt                       2022.3.45f1                      Missing │   Switch to   Folder   Solution
     Echo                       unknown                           3d ago │
     Drift                      6000.1.0f1 !                             │   Close editor
-                                       ┌────────────────────────────────────────┐
-                                       │  Remove Aurora from Hub?               │
-                                       │                                        │
-                                       │  The project files stay on your disk.  │
-                                       │  Its star and tags in Hub are lost.    │
-                                       │                                        │
-                                       │   Remove   Cancel                      │
-                                       └────────────────────────────────────────┘
+                                        ┌──────────────────────────────────────┐
+                                        │ Remove Aurora from Hub?              │
+                                        │                                      │
+                                        │ The project files stay on your disk. │
+                                        │ Its star and tags in Hub are lost.   │
+                                        │                                      │
+                                        │  Remove   Cancel                     │
+                                        └──────────────────────────────────────┘
                                                                         │
                                                                         │
                                                                         │
