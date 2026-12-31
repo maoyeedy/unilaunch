@@ -125,22 +125,29 @@ func TestConfirmFitsEveryWindow(t *testing.T) {
 	}
 }
 
-// Text keeps the same distance from a dialog's line on every side, and gives up
-// the empty rows before anything else when the window is low.
-func TestPanelPadding(t *testing.T) {
+func TestPanelSpacing(t *testing.T) {
 	th := themeOf("latte")
-	for _, tc := range []struct{ h, padY int }{{40, 1}, {24, 1}, {18, 1}, {17, 0}, {14, 0}} {
-		f := NewFrame(80, tc.h)
-		in := f.Panel(th, "Title", 30, 10)
+	// Gaps sit between title, body and buttons; one cell beside the text, and
+	// buttons on the last row inside the border. A low window drops the gaps first.
+	for _, h := range []int{40, 12, 11, 10, 9, 8} {
+		f := NewFrame(80, h)
+		c := Confirm{Title: "Delete \"notes.md\"?", Lines: []string{"This cannot be undone."}, Action: "Delete"}
+		c.Draw(f, th)
 		box, _ := f.Find("dialog")
-		if in.Dx() != 30 || in.Dy() != 10 {
-			t.Fatalf("%d rows: content is %v", tc.h, in)
+		no, _ := f.Find("dialog:no")
+		yes, _ := f.Find("dialog:yes")
+		lines := strings.Split(ansi.Strip(f.String()), "\n")
+		row := func(y int) string { return strings.TrimSpace(ansi.Strip(ansi.Cut(lines[y], box.Min.X+1, box.Max.X-1))) }
+		if h >= 10 {
+			if row(box.Min.Y+1) != "Delete \"notes.md\"?            "[:18] && strings.TrimSpace(row(box.Min.Y+1)) != "Delete \"notes.md\"?" {
+				t.Errorf("%d rows: title row is %q", h, row(box.Min.Y+1))
+			}
+			if row(box.Min.Y+2) != "" || row(box.Min.Y+3) != "This cannot be undone." || row(box.Min.Y+4) != "" || no.Min.Y != box.Min.Y+5 {
+				t.Errorf("%d rows: want title, blank, line, blank, buttons\n%s", h, strings.Join(lines[box.Min.Y:box.Max.Y], "\n"))
+			}
 		}
-		if l, r := in.Min.X-box.Min.X-1, box.Max.X-in.Max.X-1; l != 2 || r != 2 {
-			t.Errorf("%d rows: %d and %d cells at the sides", tc.h, l, r)
-		}
-		if top, bottom := in.Min.Y-2-box.Min.Y-1, box.Max.Y-in.Max.Y-1; top != tc.padY || bottom != tc.padY {
-			t.Errorf("%d rows: %d and %d empty rows, want %d", tc.h, top, bottom, tc.padY)
+		if no.Max.Y != box.Max.Y-1 || yes.Min.X != box.Min.X+2 || yes.Min.Y != no.Min.Y || yes.Max.X > box.Max.X-2 {
+			t.Errorf("%d rows: buttons at %v inside %v", h, no, box)
 		}
 	}
 }

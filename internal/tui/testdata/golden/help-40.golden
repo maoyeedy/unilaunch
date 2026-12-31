@@ -1,20 +1,20 @@
-  Projects 5  Editors 2    Add project
-   ┌────────────────────────────────┐
-  /│  Shortcuts                     │
-   │                                │
-   │  enter   Launch                │
-───│  e       Folder                │──
-  ★│  s       Solution              │
-   │  f       Add to favorites      │
-   │  d       Remove from Hub       │
-   │  m       More actions          │
-   │                                │
-   │  tab     Switch tab            │
-───│  /       Search projects       │───
-  ~│  a       Add project           │
-  T│  r       Refresh               │
-  R│  i       Show or hide details  │
-   │  q       Quit                  │
-   └────────────────────────────────┘
-
+  Pr┌──────────────────────────────┐ct
+    │ Shortcuts                    │
+  / │                              │
+    │ enter   Launch               │
+    │ e       Folder               │
+────│ s       Solution             │───
+  ★ │ f       Add to favorites     │
+    │ d       Remove from Hub      │
+    │ m       More actions         │
+    │                              │
+    │ tab     Switch tab           │
+    │ /       Search projects      │
+────│ a       Add project          │────
+  ~/│ r       Refresh              │
+  Ta│ i       Show or hide details │
+  Re│ q       Quit                 │
+    │                              │
+   S│                              │
+    └──────────────────────────────┘
   enter switch to editor   ? help

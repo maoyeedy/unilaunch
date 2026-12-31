@@ -8,16 +8,16 @@
     Cinder                     6000.0.32f1       HDRP           10m ago │
     Bolt                       2022.3.45f1                      Missing │   Switch to   Folder   Solution
     Echo                       unknown                           3d ago │
-    Drift                      6000.1.0┌────────────────────────────────────────┐ editor
-                                       │                                        │
-                                       │  Remove Aurora from Hub?               │
-                                       │                                        │
-                                       │  The project files stay on your disk.  │
-                                       │  Its star and tags in Hub are lost.    │
-                                       │                                        │
-                                       │   Remove   Cancel                      │
-                                       │                                        │
-                                       └────────────────────────────────────────┘
+    Drift                      6000.1.0f1 !                             │   Close editor
+                                        ┌──────────────────────────────────────┐
+                                        │ Remove Aurora from Hub?              │
+                                        │                                      │
+                                        │ The project files stay on your disk. │
+                                        │ Its star and tags in Hub are lost.   │
+                                        │                                      │
+                                        │  Remove   Cancel                     │
+                                        └──────────────────────────────────────┘
+                                                                        │
                                                                         │
                                                                         │
                                                                         │

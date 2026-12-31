@@ -1,29 +1,29 @@
   Projects 5  Editors 2                                                                                    Add project
 
   / Search projects                                                     │  Aurora
-                                         ┌────────────────────────────────────┐ityProjects/Aurora
-    Project                    Editor ver│                                    │
-─────────────────────────────────────────│  Shortcuts                         │et platform  Windows 64-bit
-  ★ Aurora                     6000.0.32f│                                    │sitory       acme/aurora
-    Cinder                     6000.0.32f│  enter   Launch                    │
-    Bolt                       2022.3.45f│  e       Folder                    │tch to   Folder   Solution
-    Echo                       unknown   │  s       Solution                  │
-    Drift                      6000.1.0f1│  f       Add to favorites          │se editor
-                                         │  d       Remove from Hub           │
-                                         │  m       More actions              │
-                                         │                                    │
-                                         │  tab     Switch tab                │
-                                         │  /       Search projects           │
-                                         │  a       Add project               │
-                                         │  r       Refresh                   │
-                                         │  i       Show or hide details      │
-                                         │  q       Quit                      │
-                                         │                                    │
-                                         │  Double-click launches a project.  │
-                                         │  Right-click shows more actions.   │
-                                         │  Click a column title to sort.     │
-                                         │                                    │
-                                         └────────────────────────────────────┘
+                                          ┌──────────────────────────────────┐nityProjects/Aurora
+    Project                    Editor vers│ Shortcuts                        │
+──────────────────────────────────────────│                                  │get platform  Windows 64-bit
+  ★ Aurora                     6000.0.32f1│ enter   Launch                   │ository       acme/aurora
+    Cinder                     6000.0.32f1│ e       Folder                   │
+    Bolt                       2022.3.45f1│ s       Solution                 │itch to   Folder   Solution
+    Echo                       unknown    │ f       Add to favorites         │
+    Drift                      6000.1.0f1 │ d       Remove from Hub          │ose editor
+                                          │ m       More actions             │
+                                          │                                  │
+                                          │ tab     Switch tab               │
+                                          │ /       Search projects          │
+                                          │ a       Add project              │
+                                          │ r       Refresh                  │
+                                          │ i       Show or hide details     │
+                                          │ q       Quit                     │
+                                          │                                  │
+                                          │ Double-click launches a project. │
+                                          │ Right-click shows more actions.  │
+                                          │ Click a column title to sort.    │
+                                          │                                  │
+                                          │                                  │
+                                          └──────────────────────────────────┘
                                                                         │
                                                                         │
                                                                         │
