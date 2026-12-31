@@ -124,3 +124,40 @@ func TestConfirmFitsEveryWindow(t *testing.T) {
 		}
 	}
 }
+
+// Text keeps the same distance from a dialog's line on every side, and gives up
+// the empty rows before anything else when the window is low.
+func TestPanelPadding(t *testing.T) {
+	th := themeOf("latte")
+	for _, tc := range []struct{ h, padY int }{{40, 1}, {24, 1}, {18, 1}, {17, 0}, {14, 0}} {
+		f := NewFrame(80, tc.h)
+		in := f.Panel(th, "Title", 30, 10)
+		box, _ := f.Find("dialog")
+		if in.Dx() != 30 || in.Dy() != 10 {
+			t.Fatalf("%d rows: content is %v", tc.h, in)
+		}
+		if l, r := in.Min.X-box.Min.X-1, box.Max.X-in.Max.X-1; l != 2 || r != 2 {
+			t.Errorf("%d rows: %d and %d cells at the sides", tc.h, l, r)
+		}
+		if top, bottom := in.Min.Y-2-box.Min.Y-1, box.Max.Y-in.Max.Y-1; top != tc.padY || bottom != tc.padY {
+			t.Errorf("%d rows: %d and %d empty rows, want %d", tc.h, top, bottom, tc.padY)
+		}
+	}
+}
+
+func TestLongMenuShowsTheSelection(t *testing.T) {
+	th := themeOf("latte")
+	items := make([]MenuItem, 40)
+	for i := range items {
+		items[i] = MenuItem{ID: fmt.Sprint(i), Label: fmt.Sprintf("file-%02d", i)}
+	}
+	m := NewMenu(items, 0, 3, 80, 20)
+	for i := range items {
+		f := NewFrame(80, 20)
+		m.Draw(f, th)
+		if r, ok := f.Find(fmt.Sprintf("menu:%d", i)); !ok || f.Hit(r.Min.X, r.Min.Y) != fmt.Sprintf("menu:%d", i) {
+			t.Fatalf("row %d is selected but not on screen", i)
+		}
+		m.Move(1)
+	}
+}

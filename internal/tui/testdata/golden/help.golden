@@ -1,8 +1,8 @@
   Projects 5  Editors 2                                                                                    Add project
 
   / Search projects                                                     │  Aurora
-                                                                        │  ~/UnityProjects/Aurora
-    Project                    Editor ver┌────────────────────────────────────┐
+                                         ┌────────────────────────────────────┐ityProjects/Aurora
+    Project                    Editor ver│                                    │
 ─────────────────────────────────────────│  Shortcuts                         │et platform  Windows 64-bit
   ★ Aurora                     6000.0.32f│                                    │sitory       acme/aurora
     Cinder                     6000.0.32f│  enter   Launch                    │
@@ -22,8 +22,8 @@
                                          │  Double-click launches a project.  │
                                          │  Right-click shows more actions.   │
                                          │  Click a column title to sort.     │
+                                         │                                    │
                                          └────────────────────────────────────┘
-                                                                        │
                                                                         │
                                                                         │
                                                                         │

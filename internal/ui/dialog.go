@@ -7,24 +7,35 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Empty cells between a dialog's line and its content. A cell is about twice as
+// tall as it is wide, so 2 by 1 looks the same on every side.
 const (
-	panelPadX = 3
+	panelPadX = 2
 	panelPadY = 1
 )
 
+// panelRows are the rows of a dialog around its content: the line above and
+// below, the title and the gap under it.
+const panelRows = 4
+
 // Panel draws a dialog's box and title and returns the area for a content of
-// w by h cells. The box answers to "dialog". Call Recede first.
+// w by h cells. The box answers to "dialog". A low window has no empty rows
+// inside the line. Call Recede first.
 func (f *Frame) Panel(t Theme, title string, w, h int) image.Rectangle {
-	r := f.Center(w+2*panelPadX, h+2*panelPadY+2)
+	padY := panelPadY
+	if h+panelRows+2*padY+2 > f.H {
+		padY = 0
+	}
+	r := f.Center(w+2+2*panelPadX, h+panelRows+2*padY)
 	f.Outline(t, "dialog", r)
-	in := image.Rect(r.Min.X+panelPadX, r.Min.Y+panelPadY, r.Max.X-panelPadX, r.Max.Y-panelPadY)
+	in := image.Rect(r.Min.X+1+panelPadX, r.Min.Y+1+padY, r.Max.X-1-panelPadX, r.Max.Y-1-padY)
 	f.Put(in.Min.X, in.Min.Y, t.Strong(None).Render(Truncate(title, in.Dx())))
 	in.Min.Y += 2
 	return in
 }
 
 // PanelWidth is the widest content a dialog can have in this window.
-func (f *Frame) PanelWidth() int { return max(1, f.W-2*panelPadX-2) }
+func (f *Frame) PanelWidth() int { return max(1, f.W-2*panelPadX-4) }
 
 // Answer is what the user decided in a dialog.
 type Answer int
@@ -69,9 +80,9 @@ func (c Confirm) Draw(f *Frame, t Theme) {
 		return lines
 	}
 	news := append(wrap(c.Failed, true), wrap(c.Working, false)...)
-	// Around the lines: the box, a gap and the buttons. The first title line is
-	// part of the box.
-	room := f.H - 2*panelPadY - 4
+	// Under the lines are a gap and the buttons. The first title line is one of
+	// panelRows.
+	room := f.H - panelRows - 2
 	title := strings.Split(ansi.Wrap(c.Title, w, ""), "\n")
 	if most := max(1, room-len(news)); len(title) > most {
 		title = title[:most]
@@ -167,7 +178,7 @@ func (f *Frame) Help(t Theme, groups [][]Hint, notes ...string) {
 	}
 	keyW += 3
 	colW := keyW + wordW
-	room := f.H - 2*panelPadY - 4
+	room := f.H - panelRows - 2*panelPadY - 2
 	cols := [][][]Hint{groups}
 	if total > room && len(groups) > 1 && 2*colW+4 <= f.PanelWidth() {
 		n, at := 0, 0
@@ -186,7 +197,7 @@ func (f *Frame) Help(t Theme, groups [][]Hint, notes ...string) {
 		tall = max(tall, n)
 	}
 	w, h := len(cols)*(colW+4)-4, tall
-	if len(notes) > 0 && tall+1+len(notes) <= room {
+	if len(notes) > 0 && tall+1+len(notes) <= room+2*panelPadY {
 		h += 1 + len(notes)
 		for _, s := range notes {
 			w = max(w, Width(s))

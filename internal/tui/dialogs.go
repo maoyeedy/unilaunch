@@ -299,7 +299,7 @@ func unityProject(version string) string {
 	return "Unity project, editor version " + text.Sanitize(version)
 }
 
-func (d *addDialog) height(screenH int) int { return min(18, screenH-6) }
+func (d *addDialog) height(screenH int) int { return min(18, screenH-8) }
 func (d *addDialog) visible(screenH int) int {
 	return max(1, d.height(screenH)-6)
 }
