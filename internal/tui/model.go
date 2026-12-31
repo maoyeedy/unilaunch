@@ -101,7 +101,9 @@ type Model struct {
 	}
 
 	starting map[string]time.Time // when each project was launched, until it runs
-	watching bool                 // a startingMsg is on its way
+	watching bool                 // a watchMsg is on its way
+
+	watchUntil time.Time // until when an editor that closes is looked for
 }
 
 func newModel(ctx context.Context, cancel context.CancelFunc, client *core.Client, snap core.Snapshot, cfg modelConfig) Model {

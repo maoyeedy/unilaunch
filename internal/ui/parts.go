@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -109,6 +111,18 @@ func (t Theme) Field(w int, mark, note string, focused bool) string {
 		Seg{noteX, note, t.Muted(t.Control)},
 		Seg{w - 1, right, t.Text(t.Control)},
 	)
+}
+
+// Count is a field's note: how many rows there are, and how many of them show
+// when some are hidden. It is empty without rows.
+func Count(shown, total int) string {
+	switch {
+	case total == 0:
+		return ""
+	case shown == total:
+		return strconv.Itoa(total)
+	}
+	return fmt.Sprintf("%d of %d", shown, total)
 }
 
 // FieldText is the column where a field's input starts.

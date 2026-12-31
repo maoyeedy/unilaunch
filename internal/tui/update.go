@@ -42,8 +42,10 @@ func (m *Model) handle(msg tea.Msg) tea.Cmd {
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
 		return cmd
-	case startingMsg:
-		return m.checkStarting()
+	case watchMsg:
+		return m.check()
+	case runningMsg:
+		return m.checkRunning(msg)
 	case tea.FocusMsg:
 		return m.returned()
 	case workspaceMsg:
