@@ -97,6 +97,30 @@ func Filter(projects []Project, query string) []Project {
 	return out
 }
 
+// FilterByName returns projects whose title contains query (smart-case).
+// Paths, versions and repositories do not count, so a shared folder prefix
+// like C:/Users/me/UnityProjects or a name like thesis never pulls in others.
+func FilterByName(projects []Project, query string) []Project {
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return Filter(projects, "")
+	}
+	caseSensitive := hasUpper(trimmed)
+	folded := strings.ToLower(trimmed)
+	out := make([]Project, 0)
+	for i := range projects {
+		title := projects[i].DisplayTitle()
+		if caseSensitive {
+			if strings.Contains(title, trimmed) {
+				out = append(out, projects[i])
+			}
+		} else if strings.Contains(strings.ToLower(title), folded) {
+			out = append(out, projects[i])
+		}
+	}
+	return out
+}
+
 // FilterIndices appends indices of projects matching query into dst[:0].
 func FilterIndices(all []Project, query string, dst []int) []int {
 	out := dst[:0]

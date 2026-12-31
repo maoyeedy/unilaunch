@@ -390,3 +390,16 @@ func TestInstallURL(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterByNameIgnoresPathsAndOtherFields(t *testing.T) {
+	t.Parallel()
+	projects := []Project{
+		{Title: "theta", Path: "C:/Users/me/UnityProjects/theta"},
+		{Title: "unity", Path: "E:/thesis/workspaces/unity", RepositoryName: "thesis"},
+		{Title: "plain-track", Path: "E:/thesis/workspaces/plain-track", RepositoryName: "thesis"},
+	}
+	got := FilterByName(projects, "the")
+	if len(got) != 1 || got[0].Title != "theta" {
+		t.Fatalf("FilterByName(the) = %+v, want only theta", got)
+	}
+}

@@ -345,14 +345,13 @@ func TestNameLaunchesTheOnlyMatch(t *testing.T) {
 		asked                string // name the picker was opened with
 		stderrHas            string
 	}{
-		{name: "launch full name", query: "Alpha", terminal: true, out: "Launched Alpha (6000.3.27f1)\n"},
-		{name: "launch full name any case", query: "alpha", out: "Launched Alpha (6000.3.27f1)\n"},
-		{name: "switch on full name", query: "alpha", running: running, out: "Switched to Alpha\n"},
+		{name: "confirm full name", query: "Alpha", terminal: true, asked: "confirm:Alpha", out: "Launched Alpha (6000.3.27f1)\n"},
+		{name: "confirm full name any case", query: "alpha", asked: "", out: "Launched Alpha (6000.3.27f1)\n"},
+		{name: "switch on confirmed full name", query: "alpha", running: running, out: "Switched to Alpha\n"},
 		{name: "partial opens picker in a terminal", query: "alp", terminal: true, asked: "alp", out: "Launched Beta\n"},
-		{name: "several matches open picker", query: "A", terminal: true, asked: "A", out: "Launched Beta\n"},
-		{name: "cancelled", query: "/", terminal: true, asked: "/", code: 130},
+		{name: "cancelled picker", query: "ph", terminal: true, asked: "ph", code: 130},
 		{name: "none", query: "zzz", terminal: true, code: 1, stderrHas: "no project named"},
-		{name: "partial without a terminal never launches", query: "alp", code: 1, stderrHas: "matching projects:\n  Alpha\n"},
+		{name: "partial without a terminal never launches", query: "alp", code: 1, stderrHas: "matching projects:\n  Alpha"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -365,6 +364,10 @@ func TestNameLaunchesTheOnlyMatch(t *testing.T) {
 			d := baseDeps(fr)
 			asked, focused := "", 0
 			d.stdinTTY = func(io.Reader) bool { return tc.terminal }
+			d.confirm = func(_ context.Context, _ io.Reader, _ io.Writer, proj core.Project) (bool, error) {
+				asked = "confirm:" + proj.DisplayTitle()
+				return tc.code == 0, nil
+			}
 			d.focus = func(pid int) error { focused = pid; return nil }
 			d.runTUI = func(context.Context, *core.Client, core.Snapshot) error {
 				t.Error("a name must not open the full screen")

@@ -32,13 +32,14 @@ const (
 )
 
 type modelConfig struct {
-	colors ui.Colors
-	tick   func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
-	now    func() time.Time
-	home   string
-	open   func(path string, isDir bool) error
-	focus  func(pid int) error // brings a program's window to the front
-	query  string              // what the picker searches for at the start
+	colors    ui.Colors
+	tick      func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
+	now       func() time.Time
+	home      string
+	open      func(path string, isDir bool) error
+	focus     func(pid int) error // brings a program's window to the front
+	query     string              // what the picker searches for at the start
+	titleOnly bool                // the picker matches project titles only
 }
 
 // notice is a message about something that just finished.
@@ -158,9 +159,13 @@ func (m *Model) rebuild(path string) {
 	if path == "" {
 		path = m.selectedPath()
 	}
-	m.shown = core.Filter(m.snap.Projects, m.search.Value())
+	if m.cfg.titleOnly {
+		m.shown = core.FilterByName(m.snap.Projects, m.search.Value())
+	} else {
+		m.shown = core.Filter(m.snap.Projects, m.search.Value())
+	}
 	core.SortBy(m.shown, m.sortCol, m.sortDesc)
-	if q := strings.ToLower(strings.TrimSpace(m.search.Value())); q != "" {
+	if q := strings.ToLower(strings.TrimSpace(m.search.Value())); q != "" && !m.cfg.titleOnly {
 		// A name match beats a match in the path or version.
 		inName := func(p core.Project) bool { return strings.Contains(strings.ToLower(p.DisplayTitle()), q) }
 		sort.SliceStable(m.shown, func(i, j int) bool { return inName(m.shown[i]) && !inName(m.shown[j]) })

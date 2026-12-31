@@ -1,7 +1,12 @@
   / e                                                   5
     Cinder                     6000.0.32f1          10m ago
+    /home/tester/work/Cinder
     Echo                       unknown               3d ago
+    /home/tester/UnityProjects/Echo
   ★ Aurora                     6000.0.32f1          Running
+    /home/tester/UnityProjects/Aurora
     Bolt                       2022.3.45f1          Missing
+    /home/tester/UnityProjects/Bolt
     Drift                      6000.1.0f1 !
+    /very/long/path/that/keeps/going/into/deep/folders/Drift
   enter launch   esc cancel

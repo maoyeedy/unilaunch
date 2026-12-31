@@ -25,10 +25,11 @@ type picker struct {
 	done   bool
 }
 
-// Pick asks which project is meant, starting with a search for query. It draws
+// Pick asks which project is meant, starting with a title search for query.
+// Each row shows the path on a second line so namesakes are told apart. It draws
 // on w, and ok is false when the user cancels.
 func Pick(ctx context.Context, w io.Writer, snap core.Snapshot, query string) (p core.Project, ok bool, err error) {
-	cfg := modelConfig{colors: ui.DetectColors(), query: query}
+	cfg := modelConfig{colors: ui.DetectColors(), query: query, titleOnly: true}
 	opts := append(cfg.colors.Options(), tea.WithOutput(w))
 	final, err := tea.NewProgram(newPicker(ctx, snap, cfg), opts...).Run()
 	if err != nil && !errors.Is(err, tea.ErrInterrupted) {
@@ -50,7 +51,10 @@ func newPicker(ctx context.Context, snap core.Snapshot, cfg modelConfig) picker 
 	return m
 }
 
-func (m picker) rows() int { return clamp(m.h-3, 1, pickRows) }
+// height is the frame height that fits up to pickRows two-line projects.
+func (m picker) height() int { return clamp(m.h-1, 4, 2*pickRows+2) }
+
+func (m picker) rows() int { return clamp((m.height()-2)/2, 1, pickRows) }
 
 // Update handles one message.
 func (m picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -104,14 +108,23 @@ func (m picker) View() tea.View {
 func (m picker) frame() *ui.Frame {
 	t, w := m.theme, min(m.w, pickWidth)
 	n := min(len(m.shown), m.rows())
-	f := ui.NewFrame(w, max(1, n)+2)
+	h := max(3, 2*n+2)
+	f := ui.NewFrame(w, min(h, m.height()))
 
 	note := ui.Count(len(m.shown), len(m.snap.Projects))
 	f.Search(t, 1, 0, w-2, "", "/", note, m.search, true)
 
 	cols := columnsFor(w)
 	for i := range n {
-		f.Put(0, 1+i, m.projectRow(m.projects.off+i, cols, w))
+		idx := m.projects.off + i
+		p := m.shown[idx]
+		f.Put(0, 1+2*i, m.projectRow(idx, cols, w))
+		style := t.Muted(ui.None)
+		if idx == m.projects.sel {
+			style = t.Selected(m.listActive())
+		}
+		path := text.Sanitize(p.Path)
+		f.Put(ui.TextX, 1+2*i+1, ui.Line(w-2, style, ui.Seg{X: 0, Text: ui.Truncate(path, w-4), Style: style}))
 	}
 	enter := ""
 	if p, ok := m.selectedProject(); !ok {

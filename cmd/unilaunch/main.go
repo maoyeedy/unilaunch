@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 
 	ghterm "github.com/charmbracelet/x/term"
 
@@ -28,6 +29,7 @@ type deps struct {
 	stdoutTTY  func(io.Writer) bool
 	runTUI     func(ctx context.Context, client *core.Client, snap core.Snapshot) error
 	pick       func(ctx context.Context, w io.Writer, snap core.Snapshot, query string) (core.Project, bool, error)
+	confirm    func(ctx context.Context, r io.Reader, w io.Writer, p core.Project) (bool, error)
 	openURL    func(url string) error
 	focus      func(pid int) error
 	preloadCtx func(parent context.Context) (context.Context, func())
@@ -47,6 +49,7 @@ func defaultDeps() deps {
 		},
 		runTUI:  tui.Run,
 		pick:    tui.Pick,
+		confirm: tui.ConfirmLaunch,
 		openURL: func(url string) error { return tui.OpenPath(url, false) },
 		focus:   window.Focus,
 		preloadCtx: func(parent context.Context) (context.Context, func()) {
@@ -92,7 +95,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			fmt.Fprintf(stderr, "Error: %v\n", err)
 			return 1
 		}
-		projects = core.Filter(projects, opts.Query)
+		projects = core.FilterByName(projects, opts.Query)
 		core.Sort(projects)
 		if opts.Mode == cli.ModePlain {
 			fmt.Fprint(stdout, core.FormatPlain(projects))
@@ -112,15 +115,15 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprint(stderr, redirectedMessage)
 		return 1
 	}
+	if opts.Query != "" {
+		return launchByQuery(ctx, client, opts.Query, stdin, stdout, stderr, d)
+	}
 	preloadCtx, stop := d.preloadCtx(ctx)
 	snap := core.Load(preloadCtx, client)
 	canceled := preloadCtx.Err() != nil
 	stop()
 	if canceled {
 		return 130
-	}
-	if opts.Query != "" {
-		return launchByName(ctx, client, snap, opts.Query, stdin, stdout, stderr, d)
 	}
 	if err := d.runTUI(ctx, client, snap); err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -132,38 +135,71 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	return 0
 }
 
-// launchByName opens the project that name stands for. It asks when there are
-// several, on stderr so that stdout has the outcome only.
-func launchByName(ctx context.Context, client *core.Client, snap core.Snapshot, name string, stdin io.Reader, stdout, stderr io.Writer, d deps) int {
-	if snap.ProjectsErr != nil {
-		fmt.Fprintf(stderr, "Error: %v\n", snap.ProjectsErr)
+// launchByQuery opens the project name stands for. It fetches only the project
+// list first (~120 ms) so an exact match confirms at once; the slow running and
+// installed-editor queries run after the user says yes.
+func launchByQuery(ctx context.Context, client *core.Client, name string, stdin io.Reader, stdout, stderr io.Writer, d deps) int {
+	projects, err := client.ListProjects(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 1
 	}
-	p, ok := core.Pick(snap.Projects, name)
-	if !ok {
-		matches := core.Filter(snap.Projects, name)
-		core.SortBy(matches, core.SortTitle, false)
-		if len(matches) == 0 {
-			fmt.Fprintf(stderr, "Error: no project named %q\n", name)
-			return 1
-		}
-		if !d.stdinTTY(stdin) || !d.stdoutTTY(stderr) {
-			fmt.Fprintf(stderr, "Error: %q is not the full name of one project; matching projects:\n", name)
-			for _, mp := range matches {
-				fmt.Fprintf(stderr, "  %s\n", text.Sanitize(mp.DisplayTitle()))
+	p, ok := core.Pick(projects, name)
+	if ok {
+		if d.stdinTTY(stdin) && d.stdoutTTY(stderr) {
+			yes, err := d.confirm(ctx, stdin, stderr, p)
+			if err != nil {
+				return 130
 			}
-			fmt.Fprint(stderr, "Run unilaunch with the full name to launch.\n")
-			return 1
+			if !yes {
+				return 0
+			}
+			ver := text.Sanitize(p.Version)
+			if ver != "" {
+				fmt.Fprintf(stderr, "Opening %s (%s)...\n", text.Sanitize(p.DisplayTitle()), ver)
+			} else {
+				fmt.Fprintf(stderr, "Opening %s...\n", text.Sanitize(p.DisplayTitle()))
+			}
 		}
-		var err error
-		if p, ok, err = d.pick(ctx, stderr, snap, name); err != nil {
-			fmt.Fprintf(stderr, "Error: %v\n", err)
-			return 1
-		}
-		if !ok {
-			return 130
-		}
+		return launchProject(ctx, client, p, stdout, stderr, d)
 	}
+
+	matches := core.FilterByName(projects, name)
+	core.SortBy(matches, core.SortTitle, false)
+	if len(matches) == 0 {
+		fmt.Fprintf(stderr, "Error: no project named %q\n", name)
+		return 1
+	}
+	if !d.stdinTTY(stdin) || !d.stdoutTTY(stderr) {
+		fmt.Fprintf(stderr, "Error: %q is not the full name of one project; matching projects:\n", name)
+		for _, mp := range matches {
+			fmt.Fprintf(stderr, "  %s  (%s)\n", text.Sanitize(mp.DisplayTitle()), text.Sanitize(mp.Path))
+		}
+		fmt.Fprint(stderr, "Run unilaunch with the full name to launch.\n")
+		return 1
+	}
+	snap := core.Snapshot{Projects: projects}
+	snap.Correlate()
+	if p, ok, err = d.pick(ctx, stderr, snap, name); err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 1
+	} else if !ok {
+		return 130
+	}
+	return launchProject(ctx, client, p, stdout, stderr, d)
+}
+
+// launchProject checks the live editor state and opens or focuses p.
+func launchProject(ctx context.Context, client *core.Client, p core.Project, stdout, stderr io.Writer, d deps) int {
+	snap := core.Snapshot{}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); snap.Editors, snap.EditorsErr = client.ListEditors(ctx) }()
+	go func() { defer wg.Done(); snap.Running, snap.RunningErr = client.ListRunningEditors(ctx) }()
+	wg.Wait()
+	snap.Projects = []core.Project{p}
+	snap.Correlate()
+	p = snap.Projects[0]
 	return open(ctx, client, snap, p, stdout, stderr, d)
 }
 
