@@ -1,0 +1,12 @@
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+*.cov
+/go.work
+/go.work.sum
+/local/
+/captures/
+/.gocache/

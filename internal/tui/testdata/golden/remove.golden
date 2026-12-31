@@ -1,0 +1,30 @@
+  Projects 5  Editors 2                                                                                    Add project
+
+  / Search projects                                                     │  Aurora
+                                                                        │  ~/UnityProjects/Aurora
+    Project                    Editor version    Pipeline    Modified ▾ │
+────────────────────────────────────────────────────────────────────────│  Target platform  Windows 64-bit
+  ★ Aurora                     6000.0.32f1       URP            Running │  Repository       acme/aurora
+    Cinder                     6000.0.32f1       HDRP           10m ago │
+    Bolt                       2022.3.45f1                      Missing │   Switch to   Folder   Solution
+    Echo                       unknown                           3d ago │
+    Drift                      6000.1.0f1 !                             │   Close editor
+                                       ┌────────────────────────────────────────┐
+                                       │  Remove Aurora from Hub?               │
+                                       │                                        │
+                                       │  The project files stay on your disk.  │
+                                       │  Its star and tags in Hub are lost.    │
+                                       │                                        │
+                                       │   Remove   Cancel                      │
+                                       └────────────────────────────────────────┘
+                                                                        │
+                                                                        │
+                                                                        │
+                                                                        │
+                                                                        │
+                                                                        │
+                                                                        │
+                                                                        │
+                                                                        │
+                                                                        │
+  enter switch to editor   / search   m more actions   ? help   q quit
