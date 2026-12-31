@@ -357,14 +357,17 @@ func TestPick(t *testing.T) {
 		normalizeProject(Project{Title: "Space", Path: "/games/Space"}),
 	}
 	for query, want := range map[string]string{
-		"":        "",
-		"kart":    "Kart", // the exact name wins
-		"KART":    "Kart",
-		"old":     "Kart Old",
-		"kar":     "", // two names
-		"jam":     "Maze",
-		"/work":   "",
-		"nothing": "",
+		"":         "",
+		"kart":     "Kart",
+		"KART":     "Kart",
+		" kart ":   "Kart",
+		"kart old": "Kart Old",
+		"maze":     "Maze", // exact title wins even when another path contains it
+		"old":      "",     // part of a title only
+		"kar":      "",     // part of two titles
+		"jam":      "",     // part of a path only
+		"/work":    "",
+		"nothing":  "",
 	} {
 		got, ok := Pick(list, query)
 		if ok != (want != "") || ok && got.Title != want {

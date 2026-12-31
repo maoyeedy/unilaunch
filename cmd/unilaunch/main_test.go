@@ -343,14 +343,16 @@ func TestNameLaunchesTheOnlyMatch(t *testing.T) {
 		out                  string
 		code                 int
 		asked                string // name the picker was opened with
+		stderrHas            string
 	}{
-		{name: "launch", query: "alp", terminal: true, out: "Launched Alpha (6000.3.27f1)\n"},
-		{name: "launch without a terminal", query: "alpha", out: "Launched Alpha (6000.3.27f1)\n"},
-		{name: "switch", query: "alpha", running: running, out: "Switched to Alpha\n"},
-		{name: "several", query: "A", terminal: true, asked: "a", out: "Launched Beta\n"},
+		{name: "launch full name", query: "Alpha", terminal: true, out: "Launched Alpha (6000.3.27f1)\n"},
+		{name: "launch full name any case", query: "alpha", out: "Launched Alpha (6000.3.27f1)\n"},
+		{name: "switch on full name", query: "alpha", running: running, out: "Switched to Alpha\n"},
+		{name: "partial opens picker in a terminal", query: "alp", terminal: true, asked: "alp", out: "Launched Beta\n"},
+		{name: "several matches open picker", query: "A", terminal: true, asked: "A", out: "Launched Beta\n"},
 		{name: "cancelled", query: "/", terminal: true, asked: "/", code: 130},
-		{name: "none", query: "zzz", terminal: true, code: 1},
-		{name: "several without a terminal", query: "/", code: 1},
+		{name: "none", query: "zzz", terminal: true, code: 1, stderrHas: "no project named"},
+		{name: "partial without a terminal never launches", query: "alp", code: 1, stderrHas: "matching projects:\n  Alpha\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -379,6 +381,9 @@ func TestNameLaunchesTheOnlyMatch(t *testing.T) {
 			}
 			if (focused == 77) != (tc.running != "") {
 				t.Errorf("focused %d", focused)
+			}
+			if tc.stderrHas != "" && !strings.Contains(stderr.String(), tc.stderrHas) {
+				t.Errorf("stderr %q, want it to contain %q", stderr.String(), tc.stderrHas)
 			}
 		})
 	}

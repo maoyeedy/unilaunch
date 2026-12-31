@@ -41,8 +41,9 @@ const Usage = `unilaunch - terminal project launcher for Unity
 
 Usage:
   unilaunch                       Show all projects, full screen
-  unilaunch <name>                Launch the project with this name, or part of
-                                  it. Asks which one when several match
+  unilaunch <name>                Launch the project with this exact name
+                                  (case-insensitive). Otherwise asks which
+                                  one in a list filtered by <name>
   unilaunch --no-tui              Print the projects as plain text
   unilaunch --json                Print the projects as JSON
   unilaunch --version             Print version

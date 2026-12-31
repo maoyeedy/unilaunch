@@ -12,7 +12,7 @@ Download the archive for your system from
 [Releases](https://github.com/maoyeedy/unilaunch/releases/latest), unpack it and put `unilaunch` on
 your `PATH`. Then run `unilaunch`.
 
-`unilaunch kart` skips the list and launches the project with `kart` in its name.
+`unilaunch Kart` launches the project named `Kart` (case-insensitive). Anything else -- like `unilaunch kart` when the name is different -- never launches on its own: in a terminal it opens a short list filtered by what you typed so you pick the project; in a script or pipe it prints the matching names and exits with an error.
 
 To install editors and modules you still need Unity Hub or the Unity CLI.
 

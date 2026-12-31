@@ -337,30 +337,20 @@ func ResolveSelectionIndex(projects []Project, selectedPath string, previous int
 	return idx
 }
 
-// Pick returns the one project query stands for: the only one with that title,
-// else the only one whose title contains it, else the only match anywhere.
+// Pick returns the one project whose title equals query (ignoring case) and
+// which has no namesake. A partial match never launches on its own.
 func Pick(projects []Project, query string) (Project, bool) {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
 		return Project{}, false
 	}
-	matches := Filter(projects, q)
-	for _, test := range []func(title string) bool{
-		func(title string) bool { return title == q },
-		func(title string) bool { return strings.Contains(title, q) },
-	} {
-		var hit []Project
-		for _, p := range matches {
-			if test(strings.ToLower(p.DisplayTitle())) {
-				hit = append(hit, p)
-			}
-		}
-		if len(hit) > 0 {
-			return hit[0], len(hit) == 1
+	var hit Project
+	n := 0
+	for _, p := range projects {
+		if strings.ToLower(p.DisplayTitle()) == q {
+			hit = p
+			n++
 		}
 	}
-	if len(matches) == 1 {
-		return matches[0], true
-	}
-	return Project{}, false
+	return hit, n == 1
 }

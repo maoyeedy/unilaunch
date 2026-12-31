@@ -139,15 +139,20 @@ func launchByName(ctx context.Context, client *core.Client, snap core.Snapshot, 
 		fmt.Fprintf(stderr, "Error: %v\n", snap.ProjectsErr)
 		return 1
 	}
-	name = strings.ToLower(name)
 	p, ok := core.Pick(snap.Projects, name)
 	if !ok {
-		switch n := len(core.Filter(snap.Projects, name)); {
-		case n == 0:
-			fmt.Fprintf(stderr, "Error: no project matches %q\n", name)
+		matches := core.Filter(snap.Projects, name)
+		core.SortBy(matches, core.SortTitle, false)
+		if len(matches) == 0 {
+			fmt.Fprintf(stderr, "Error: no project named %q\n", name)
 			return 1
-		case !d.stdinTTY(stdin) || !d.stdoutTTY(stderr):
-			fmt.Fprintf(stderr, "Error: %d projects match %q\nList them with --no-tui, then give the full name.\n", n, name)
+		}
+		if !d.stdinTTY(stdin) || !d.stdoutTTY(stderr) {
+			fmt.Fprintf(stderr, "Error: %q is not the full name of one project; matching projects:\n", name)
+			for _, mp := range matches {
+				fmt.Fprintf(stderr, "  %s\n", text.Sanitize(mp.DisplayTitle()))
+			}
+			fmt.Fprint(stderr, "Run unilaunch with the full name to launch.\n")
 			return 1
 		}
 		var err error
