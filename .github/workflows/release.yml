@@ -58,6 +58,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/release.sh "$VERSION" dist
 
+      - name: Smoke-check version
+        shell: bash
+        run: |
+          CGO_ENABLED=0 go build -ldflags "-s -w -X github.com/maoyeedy/unilaunch/internal/cli.Version=${{ steps.version.outputs.version }}" -o /tmp/unilaunch ./cmd/unilaunch
+          /tmp/unilaunch --version | grep -F "${{ steps.version.outputs.version }}"
+
       - name: Upload artifacts (dry run)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
