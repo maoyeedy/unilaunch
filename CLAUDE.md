@@ -1,100 +1,41 @@
 # unilaunch
 
-Terminal UI launcher for Unity projects built on the official `unity` CLI, in
-Go 1.27 with Bubble Tea v2 (`charm.land/bubbletea/v2`) and Lip Gloss v2
-(`charm.land/lipgloss/v2`). Member of `bubbletea-farm`.
+Shows your Unity projects and launches one without starting Unity Hub, through the official `unity` CLI. Go with Bubble Tea v2.
 
-## Product & Scope
+## Scope
 
-- Treat `unity` on `PATH` as a hard prerequisite: check before raw mode or the
-  alternate screen, print `core.MissingCLIHelp` (install link + OS install
-  commands) to stderr, and exit non-zero if missing.
-- The point: see your projects and launch one without starting Unity Hub. unilaunch replaces
-  neither Hub nor the `unity` CLI. Installing editors and modules is done in Hub, or by an agent
-  with the CLI. `docs/ROADMAP.md` has what may come and what will not.
-- Scope: `open`, `add`, `pin`/`unpin` (Hub's favorites), `close`, `remove` from Hub, open the
-  `.slnx`/`.sln`, open the folder. The Editors tab only shows what is installed and which projects
-  use it (`editors -i`); it is a nice-to-have, so do not grow it.
-- Out of scope: installing, removing or configuring editors and modules, release notes, creating or
-  upgrading projects, disk size (`projects size`), cache cleaning (`projects clean`), build
-  pipelines, version control.
-- Lean details: `Launch` (or what Enter does instead), `Folder`, `Solution`, plus `Close editor` when running, and
-  only facts the row does not show (path, target platform, repository, a missing editor). No favorite or remove
-  buttons, badges, changeset or project architecture; architecture is shown for editors only, and only when they differ.
+- It replaces neither Hub nor the CLI. In: launch, folder, solution, add, favorites, close an editor, remove from Hub.
+- Out: installing or configuring editors and modules, creating or upgrading projects, disk size, caches, builds, version control. `docs/ROADMAP.md` has what may come.
+- The Editors tab shows what is installed and which projects use it. It is a nice-to-have: do not grow it.
+- Details have only facts the row does not show, and only the buttons `Launch` (or what Enter does instead), `Folder`, `Solution` and `Close editor`. No favorite or remove button, badge, changeset or project architecture.
 
-## Architecture Invariants
+## Rules
 
-- Never read or write Unity Hub internals (`hub.db`, `projects-v1.json`, Windows
-  Registry); all Unity state and mutations go through `unity` subprocess calls.
-- Always invoke `unity` with `--json --no-banner --non-interactive --no-pager
-  --no-color` (exact order after command args). Parse with unknown fields
-  ignored and missing/null fields defaulted. List is bare `unity projects
-  --all`; there is no `projects list`. `pin`/`unpin` take a glob, so
-  `Client.SetPinned` rejects empty paths and glob metacharacters (`*?[]`)
-  before spawning.
-- `internal/core` has no Bubble Tea/Lip Gloss dependencies: process runner,
-  tolerant JSON parsing, filtering, sorting, formatting, disk inspection, and
-  concurrent `Load` live there. `internal/text` owns sanitization and paths; `internal/ui` is a
-  copy of the farm's design kit and owns the look; `internal/tui` owns Bubble Tea state and
-  screens. `bubbles/table` and `list` have no per-cell colours and no mouse, so the lists are
-  drawn with `ui.Table`.
-- Never block `Update` on subprocess or disk work; use `tea.Cmd` and marshal
-  results as messages. Preload the workspace before entering the TUI so frame 1
-  never flashes an empty/loading state; keep last-known-good rows when a
-  refresh fails.
-- Windows process spawning sets `HideWindow` + `CREATE_NO_WINDOW` so no console
-  flashes over the TUI; use `Cmd.WaitDelay` so grandchildren holding pipes
-  cannot hang a call.
+- Never read or write Hub's own files (`hub.db`, `projects-v1.json`, the registry). All Unity state goes through `unity`, called by `core.Client`, which adds the flags and the time limit.
+- `unity projects pin` takes a glob, and an empty one pins every project. Paths go through `Client.SetPinned`, which refuses both.
+- `internal/core` has no Bubble Tea or Lip Gloss. `internal/text` cleans text from outside, `internal/ui` is the copied design kit, `internal/tui` has state and screens.
+- An action is one entry in `internal/tui/commands.go`. Do not bind a key, name a button or write a hint anywhere else.
+- Load before the first frame, so it is never empty, and keep the last rows when a refresh fails.
+- A program started on Windows gets `HideWindow` and `CREATE_NO_WINDOW`, or a console flashes over the screen.
 
-## TUI Contracts
+## Changing what the user sees
 
-- Read the farm's `reference/design.md`, then `DESIGN.md`, before changing anything the user sees.
-- `internal/ui` is a copy of the farm's design kit (`kit/ui` in the farm) and knows nothing about
-  Unity; change the kit there and run `just ui-kit` in the farm. A colour or a raw escape outside
-  `internal/ui/theme.go` is a bug.
-- A user action is one entry in `internal/tui/commands.go`. Do not bind a key, name a button or
-  write a hint anywhere else.
-- Draw through `ui.Frame`. Anything clickable is a `Zone`; click handling looks the position up in
-  the same frame, so there are no hit rectangles to keep in sync.
-- The first frame waits up to 150 ms for the terminal's colours (OSC 10/11 through Bubble Tea);
-  never paint a guess first. The pty driver and VHS do not answer, so they set `TUI_COLORS`.
-- Text fields use Bubbles `textinput` with the terminal's real cursor, which input methods need to
-  place their window.
-- Never block `Update` or `View` on disk or a subprocess. `HasSolution` is filled during the load.
-- `Esc` undoes one step: menu or dialog, editor's project list, search. `Ctrl+C`/`Ctrl+Q` always
-  quit, `q` quits outside text fields. Removing defaults to Cancel.
-- Sanitize stored, remote and pasted text before drawing (`internal/text`), and measure in cells
-  (`ui.Width`).
-- Refuse the full-screen TUI when stdin or stdout is redirected; point to `--no-tui` or `--json`. The
-  picker of `unilaunch <name>` needs stdin and stderr only.
+- Read `DESIGN.md` first.
+- `go test ./internal/tui -update` rewrites the golden frames. Read the diff.
+- `just capture` takes screenshots of made-up projects (`--list`, `--scene`, `--theme`, `--out`), `--live` of your own. Look at a light and a dark one before you call the change done.
+- `just readme-shots` regenerates `docs/assets/`. Never put `--live` pictures there.
+- `just hub words <regex>` searches Hub's wording, `just hub fields` lists what the CLI reports, `just hub window` takes a picture of the open Hub. Use them instead of asking for screenshots. The app itself never reads Hub's files.
 
 ## Commands
 
-- `just check` is the gate: build, vet, tests. After changing Go source, run `just install`.
-- `just probe` drives the built binary on a pty. `just capture` takes VHS screenshots
-  (`--list`, `--scene`, `--theme`, `--out`).
-- `just hub fields` lists every field the CLI reports and marks the ones unilaunch does not read;
-  `just hub words <regex>` searches Hub's own wording; `just hub window` saves a picture of the open
-  Hub window. Use them instead of asking for screenshots. They are for development: the app itself
-  never reads Hub's files.
-- `just capture` shows made-up projects from `scripts/capture/demo.ts`; `--live` shows your own.
-  `just readme-shots` regenerates `docs/assets/` from the made-up ones. Never put `--live` pictures there.
-- `go test ./internal/tui -update` rewrites the golden frames. Read the diff.
-- A visual change is not done until you have looked at a light and a dark screenshot.
-- Keep Go sources ASCII-only; write glyphs as escapes.
+- `just check` is the gate. `just probe` drives the built program in a terminal. After changing Go source, run `just install`.
+- `master` takes only pull requests, squash merged, once the Linux and Windows checks pass. Auto-merge is off: wait with `gh pr checks --watch`.
+- Go sources stay ASCII; write glyphs as escapes.
 
 ## Pitfalls
 
-- `encoding/json` in Go 1.27 runs on the v2 engine with v1 semantics:
-  unknown fields ignored, envelope fields case-insensitive, null/missing
-  tolerated. Keep `Project.LastModified` a `*int64` so JSON outputs `null`.
-- Under `NO_COLOR` use `colorprofile.ASCII`. `NoTTY` also drops bold and reverse, which hides the
-  selection.
-- `explorer.exe` exits with 1 on success; start it without waiting for its result.
-- `Client.SetPinned` must never pass an empty or glob pattern: an empty pattern
-  pins every registered project in Unity Hub.
-- `unity version --json` is a key/value table, not the envelope; list parsers
-  expect the standard `{success,command,data,errors,warnings}` envelope.
-- `editors running` returns both `instances` and `items`; prefer `items` when
-  it is an array. Running correlation is by normalized project path; installed
-  editor matching is case-insensitive version string equality.
+- `unity version --json` is a key/value table. Every other command has the `{success,command,data,errors,warnings}` envelope.
+- `editors running` returns `instances` and `items`: prefer `items` when it is an array. Match running editors by normalized project path, installed ones by version without case.
+- `Project.LastModified` stays a `*int64`, so a missing value is `null` in `--json`.
+- `explorer.exe` exits with 1 on success: start it without waiting.
+- A test that leaves a child process running passes, but `go test` then fails on Windows, because it cannot delete the test program.
