@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -26,6 +27,15 @@ func TestExecRunnerHelper(t *testing.T) {
 			os.Getenv("UNITY_NO_UPDATE_CHECK"),
 			os.Getenv("UNITY_NO_CRASH_REPORT"),
 			os.Getenv("UNILAUNCH_KEEP_ME"))
+		os.Exit(0)
+	case "leave-child":
+		child := exec.Command(os.Args[0], os.Args[1:]...)
+		child.Env = append(os.Environ(), "UNILAUNCH_EXEC_HELPER=sleep")
+		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Print(child.Process.Pid)
 		os.Exit(0)
 	case "sleep":
 		time.Sleep(5 * time.Second)
@@ -124,4 +134,20 @@ func TestExecRunnerContextFailures(t *testing.T) {
 			t.Fatalf("error = %v, want Canceled", err)
 		}
 	})
+}
+
+// An editor that keeps the CLI's output open does not make the launch a failure.
+func TestExecRunnerSuccessWithAChildThatHoldsTheOutput(t *testing.T) {
+	t.Setenv("UNILAUNCH_EXEC_HELPER", "leave-child")
+	stdout, stderr, code, err := (ExecRunner{}).Run(context.Background(), helperExe(t), []string{"-test.run=^TestExecRunnerHelper$"})
+	// Windows cannot delete the test binary while the child runs it.
+	if pid, convErr := strconv.Atoi(string(stdout)); convErr != nil {
+		t.Errorf("child pid: %v", convErr)
+	} else if child, findErr := os.FindProcess(pid); findErr == nil {
+		_ = child.Kill()
+		_, _ = child.Wait()
+	}
+	if err != nil || code != 0 {
+		t.Fatalf("exit %d, error %v, stderr %q", code, err, stderr)
+	}
 }

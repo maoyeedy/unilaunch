@@ -7,11 +7,11 @@ farm's `reference/design.md` (`../../reference/design.md` from here); read that 
 
 | What | Where |
 | --- | --- |
-| Colour roles and parts | `internal/ui`, the original of the farm's design kit |
+| Colour roles and parts | `internal/ui`, a copy of the farm's design kit (`kit/ui`) |
 | Commands: name, key, footer word | `internal/tui/commands.go`. Keys, buttons, menu, footer and help all read it |
 | Positions | `layout()` in `internal/tui/view.go` |
 
-A change to `internal/ui` reaches the other apps with `just ui-kit` in the farm.
+A change to `kit/ui` reaches every app, including this one, with `just ui-kit` in the farm.
 
 ## Layout
 

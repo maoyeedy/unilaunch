@@ -34,10 +34,10 @@ Go 1.27 with Bubble Tea v2 (`charm.land/bubbletea/v2`) and Lip Gloss v2
   before spawning.
 - `internal/core` has no Bubble Tea/Lip Gloss dependencies: process runner,
   tolerant JSON parsing, filtering, sorting, formatting, disk inspection, and
-  concurrent `Load` live there. `internal/text` owns sanitization and
-  cell-width truncation; `internal/ui` owns the look; `internal/tui` owns Bubble Tea state and
+  concurrent `Load` live there. `internal/text` owns sanitization and paths; `internal/ui` is a
+  copy of the farm's design kit and owns the look; `internal/tui` owns Bubble Tea state and
   screens. `bubbles/table` and `list` have no per-cell colours and no mouse, so the lists are
-  drawn with `ui.Line`.
+  drawn with `ui.Table`.
 - Never block `Update` on subprocess or disk work; use `tea.Cmd` and marshal
   results as messages. Preload the workspace before entering the TUI so frame 1
   never flashes an empty/loading state; keep last-known-good rows when a
@@ -49,8 +49,9 @@ Go 1.27 with Bubble Tea v2 (`charm.land/bubbletea/v2`) and Lip Gloss v2
 ## TUI Contracts
 
 - Read the farm's `reference/design.md`, then `DESIGN.md`, before changing anything the user sees.
-- `internal/ui` is the original of the farm's design kit and knows nothing about Unity; after a change
-  run `just ui-kit` in the farm. A colour or a raw escape outside `internal/ui/theme.go` is a bug.
+- `internal/ui` is a copy of the farm's design kit (`kit/ui` in the farm) and knows nothing about
+  Unity; change the kit there and run `just ui-kit` in the farm. A colour or a raw escape outside
+  `internal/ui/theme.go` is a bug.
 - A user action is one entry in `internal/tui/commands.go`. Do not bind a key, name a button or
   write a hint anywhere else.
 - Draw through `ui.Frame`. Anything clickable is a `Zone`; click handling looks the position up in
@@ -62,7 +63,8 @@ Go 1.27 with Bubble Tea v2 (`charm.land/bubbletea/v2`) and Lip Gloss v2
 - Never block `Update` or `View` on disk or a subprocess. `HasSolution` is filled during the load.
 - `Esc` undoes one step: menu or dialog, editor's project list, search. `Ctrl+C`/`Ctrl+Q` always
   quit, `q` quits outside text fields. Removing defaults to Cancel.
-- Sanitize stored, remote and pasted text before drawing, and measure in cells (`internal/text`).
+- Sanitize stored, remote and pasted text before drawing (`internal/text`), and measure in cells
+  (`ui.Width`).
 - Refuse the full-screen TUI when stdin or stdout is redirected; point to `--no-tui` or `--json`. The
   picker of `unilaunch <name>` needs stdin and stderr only.
 

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"image"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,92 +21,46 @@ type dialog interface {
 	click(m *Model, part string) tea.Cmd
 }
 
-const (
-	padX = 3
-	padY = 1
-)
-
-// openPanel draws a dialog's box and title and returns the content area.
-func openPanel(f *ui.Frame, m Model, title string, w, h int) image.Rectangle {
-	r := f.Center(w+2*padX, h+2*padY+2)
-	f.Outline(m.theme, "dialog", r)
-	in := image.Rect(r.Min.X+padX, r.Min.Y+padY, r.Max.X-padX, r.Max.Y-padY)
-	f.Put(in.Min.X, in.Min.Y, m.theme.Strong(ui.None).Render(text.Truncate(title, in.Dx())))
-	in.Min.Y += 2
-	return in
-}
-
-func drawInput(f *ui.Frame, in textinput.Model, x, y, w int, focused bool) {
-	in.SetWidth(max(1, w-1))
-	in.SetCursor(in.Position())
-	view := in.View()
-	if in.Value() == "" {
-		// The widget draws its placeholder one cell at a time; draw it whole.
-		view = in.Styles().Blurred.Placeholder.Render(text.Truncate(in.Placeholder, w))
-	}
-	f.Put(x, y, view)
-	if c := in.Cursor(); focused && c != nil {
-		c.X, c.Y = c.X+x, y
-		f.Cursor = c
-	}
-}
-
 // --- remove ------------------------------------------------------------------
 
 type removeDialog struct {
 	project core.Project
-	confirm bool // the Remove button is the one Enter presses
+	confirm ui.Confirm
+}
+
+func newRemoveDialog(p core.Project) *removeDialog {
+	title := "Remove " + ui.Truncate(text.Sanitize(p.DisplayTitle()), 30) + " from Hub?"
+	body := []string{"The project files stay on your disk.", "Its star and tags in Hub are lost."}
+	if p.Missing {
+		body = []string{"Its folder was moved, deleted, or is on a drive", "that is not connected.", "Its star and tags in Hub are lost."}
+	}
+	return &removeDialog{
+		project: p,
+		confirm: ui.Confirm{Title: title, Lines: body, Action: "Remove"},
+	}
 }
 
 func (d *removeDialog) draw(f *ui.Frame, m Model) {
-	t := m.theme
-	title := "Remove " + text.Truncate(text.Sanitize(d.project.DisplayTitle()), 30) + " from Hub?"
-	body := []string{"The project files stay on your disk.", "Its star and tags in Hub are lost."}
-	if d.project.Missing {
-		body = []string{"Its folder was moved, deleted, or is on a drive", "that is not connected.", "Its star and tags in Hub are lost."}
-	}
-	w := text.Width(title)
-	for _, line := range body {
-		w = max(w, text.Width(line))
-	}
-	in := openPanel(f, m, title, min(w, m.w-2*padX), len(body)+2)
-	for i, line := range body {
-		f.Put(in.Min.X, in.Min.Y+i, t.Text(ui.None).Render(text.Truncate(line, in.Dx())))
-	}
-	remove, cancel := ui.Secondary, ui.Primary
-	if d.confirm {
-		remove, cancel = ui.Danger, ui.Secondary
-	}
-	f.Zone("dialog:remove", in.Min.X, in.Max.Y-1, t.Button("Remove", remove, m.hover == "dialog:remove", ui.None))
-	f.Zone("dialog:cancel", in.Min.X+9, in.Max.Y-1, t.Button("Cancel", cancel, m.hover == "dialog:cancel", ui.None))
+	d.confirm.Draw(f, m.theme)
 }
 
 func (d *removeDialog) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
-	switch msg.String() {
-	case "esc", "n", "q":
-		m.dialog = nil
-	case "left", "right", "tab", "shift+tab", "h", "l":
-		d.confirm = !d.confirm
-	case "y":
-		return d.click(m, "remove")
-	case "enter":
-		if d.confirm {
-			return d.click(m, "remove")
-		}
-		m.dialog = nil
-	}
-	return nil
+	return d.answer(m, d.confirm.Key(msg.String()))
 }
 
 func (d *removeDialog) click(m *Model, part string) tea.Cmd {
-	switch part {
-	case "remove":
-		m.dialog = nil
-		return m.remove(d.project)
-	case "cancel":
-		m.dialog = nil
+	return d.answer(m, d.confirm.Click("dialog:"+part))
+}
+
+func (d *removeDialog) answer(m *Model, a ui.Answer) tea.Cmd {
+	if a == ui.Undecided {
+		return nil
 	}
-	return nil
+	m.dialog = nil
+	if a == ui.No {
+		return nil
+	}
+	return m.remove(d.project)
 }
 
 // --- help --------------------------------------------------------------------
@@ -115,34 +68,18 @@ func (d *removeDialog) click(m *Model, part string) tea.Cmd {
 type helpDialog struct{}
 
 func (helpDialog) draw(f *ui.Frame, m Model) {
-	t := m.theme
-	groups := [][]string{
-		{cmdLaunch, cmdFolder, cmdSolution, cmdFavorite, cmdRemove, cmdMenu},
-		{cmdSwitch, cmdSearch, cmdAdd, cmdRefresh, cmdDetails, cmdQuit},
-	}
-	notes := []string{"Double-click launches a project.", "Right-click shows more actions.", "Click a column title to sort."}
-	in := openPanel(f, m, "Shortcuts", 32, len(groups[0])+len(groups[1])+len(notes)+2)
-	y := in.Min.Y
-	for _, group := range groups {
-		for _, id := range group {
+	shortcuts := func(ids ...string) []ui.Hint {
+		out := make([]ui.Hint, len(ids))
+		for i, id := range ids {
 			c := lookup(id)
-			f.Put(in.Min.X, y, t.Strong(ui.None).Render(c.shown()))
-			f.Put(in.Min.X+8, y, t.Text(ui.None).Render(strings.TrimSuffix(c.label, "...")))
-			y++
+			out[i] = ui.Hint{Key: c.shown(), Word: strings.TrimSuffix(c.label, "...")}
 		}
-		if group[0] == cmdLaunch {
-			y++
-		}
+		return out
 	}
-	if in.Max.Y-y > len(notes) {
-		y++
-	}
-	for _, s := range notes {
-		if y < in.Max.Y {
-			f.Put(in.Min.X, y, t.Muted(ui.None).Render(s))
-			y++
-		}
-	}
+	f.Help(m.theme, [][]ui.Hint{
+		shortcuts(cmdLaunch, cmdFolder, cmdSolution, cmdFavorite, cmdRemove, cmdMenu),
+		shortcuts(cmdSwitch, cmdSearch, cmdAdd, cmdRefresh, cmdDetails, cmdQuit),
+	}, "Double-click launches a project.", "Right-click shows more actions.", "Click a column title to sort.")
 }
 
 func (helpDialog) key(m *Model, _ tea.KeyPressMsg) tea.Cmd {
@@ -369,10 +306,9 @@ func (d *addDialog) visible(screenH int) int {
 
 func (d *addDialog) draw(f *ui.Frame, m Model) {
 	t := m.theme
-	in := openPanel(f, m, "Add project", min(72, m.w-2*padX-2), d.height(m.h))
+	in := f.Panel(t, "Add project", min(72, f.PanelWidth()), d.height(m.h))
 	w := in.Dx()
-	f.Zone("dialog:path", in.Min.X, in.Min.Y, t.Field(w, ">", "", d.focus == addPath))
-	drawInput(f, d.input, in.Min.X+ui.FieldText, in.Min.Y, w-ui.FieldText-1, d.focus == addPath)
+	f.Search(t, in.Min.X, in.Min.Y, w, "dialog:path", ">", "", d.input, d.focus == addPath)
 
 	msg, st := "Not a Unity project. Choose one below.", t.Muted(ui.None)
 	switch {
@@ -383,7 +319,7 @@ func (d *addDialog) draw(f *ui.Frame, m Model) {
 	case d.folder.unity:
 		msg, st = unityProject(d.folder.version), t.Tone(t.Success, ui.None)
 	}
-	f.Put(in.Min.X, in.Min.Y+1, st.Render(text.Truncate(msg, w)))
+	f.Put(in.Min.X, in.Min.Y+1, st.Render(ui.Truncate(msg, w)))
 
 	top := in.Min.Y + 3
 	for i := d.list.off; i < min(len(d.rows), d.list.off+d.visible(m.h)); i++ {
@@ -393,7 +329,7 @@ func (d *addDialog) draw(f *ui.Frame, m Model) {
 			base = t.Selected(true)
 			tag = base
 		}
-		segs := []ui.Seg{{X: 1, Text: text.Truncate(text.Sanitize(row.name), w-18), Style: base}}
+		segs := []ui.Seg{{X: 1, Text: ui.Truncate(text.Sanitize(row.name), w-18), Style: base}}
 		if row.unity {
 			segs = append(segs, ui.Seg{X: w - 15, Text: " Unity project ", Style: tag})
 		}
@@ -407,8 +343,8 @@ func (d *addDialog) draw(f *ui.Frame, m Model) {
 	case d.checking || !d.folder.unity:
 		add = ui.Disabled
 	}
-	f.Zone("dialog:add", in.Min.X, in.Max.Y-1, t.Button("Add", add, m.hover == "dialog:add", ui.None))
-	f.Zone("dialog:cancel", in.Min.X+6, in.Max.Y-1, t.Button("Cancel", cancel, m.hover == "dialog:cancel", ui.None))
+	x := f.Button(t, in.Min.X, in.Max.Y-1, "dialog:add", "Add", add)
+	f.Button(t, x+1, in.Max.Y-1, "dialog:cancel", "Cancel", cancel)
 }
 
 func (d *addDialog) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {

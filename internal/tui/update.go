@@ -85,7 +85,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case k == "ctrl+c", k == "ctrl+q":
 		return m.quit()
-	case m.layout().tooSmall:
+	case m.layout().TooSmall:
 		if k == "q" {
 			return m.quit()
 		}
@@ -157,7 +157,7 @@ func (m *Model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.setFocus(focusList)
 		return nil
 	case "up", "down", "pgup", "pgdown":
-		rows := m.layout().rows
+		rows := m.layout().Rows
 		d, _ := step(k, len(m.shown), rows)
 		m.projects.move(d, len(m.shown), rows)
 		return nil
@@ -180,7 +180,7 @@ func (m *Model) typeSearch(msg tea.Msg) tea.Cmd {
 
 func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	line := tea.PasteMsg{Content: text.PasteLine(msg.Content)}
-	if line.Content == "" || m.layout().tooSmall || m.menu != nil {
+	if line.Content == "" || m.layout().TooSmall || m.menu != nil {
 		return nil
 	}
 	if d, ok := m.dialog.(*addDialog); ok {
@@ -218,7 +218,7 @@ func (m *Model) run(id string) tea.Cmd {
 		return m.closeEditor(p)
 	case cmdRemove:
 		if m.working == "" {
-			m.dialog = &removeDialog{project: p}
+			m.dialog = newRemoveDialog(p)
 		}
 	case cmdMenu:
 		m.openMenu(p, 4)
@@ -268,7 +268,7 @@ func (m *Model) enterEditor() {
 
 func (m *Model) openMenu(p core.Project, x int) {
 	lay := m.layout()
-	y := lay.rowsY + m.projects.sel - m.projects.off
+	y := lay.RowsY + m.projects.sel - m.projects.off
 	m.menu, m.menuX = ui.NewMenu(m.menuItems(p), x, y, m.w, m.h), x
 }
 
@@ -313,7 +313,7 @@ func (m *Model) isDoubleClick(zone string) bool {
 }
 
 func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
-	if m.layout().tooSmall {
+	if m.layout().TooSmall {
 		return nil
 	}
 	zone := m.frame().Hit(msg.X, msg.Y)
@@ -354,7 +354,7 @@ func (m *Model) leftClick(kind, arg string) tea.Cmd {
 	case "cmd":
 		return m.run(arg)
 	case "sort":
-		m.sortBy(core.SortColumn(atoi(arg)))
+		m.sortBy(sortColumn(atoi(arg)))
 	case "project":
 		m.projects.sel = atoi(arg)
 		m.setFocus(focusList)
@@ -402,18 +402,18 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) tea.Cmd {
 	}
 	lay := m.layout()
 	switch {
-	case lay.tooSmall || m.menu != nil:
+	case lay.TooSmall || m.menu != nil:
 	case m.dialog != nil:
 		if a, ok := m.dialog.(*addDialog); ok {
 			return a.wheel(d, m.h)
 		}
 	case m.tab == tabProjects:
-		m.projects.scroll(d, len(m.shown), lay.rows)
-	case lay.side && msg.X > lay.listW:
+		m.projects.scroll(d, len(m.shown), lay.Rows)
+	case lay.Side && msg.X > lay.ListW:
 		m.editorProjects.scroll(d, len(m.editorProjectList()), lay.editorProjectRows())
 	default:
 		before := m.editors.sel
-		m.editors.scroll(d, len(m.snap.Editors), lay.rows)
+		m.editors.scroll(d, len(m.snap.Editors), lay.Rows)
 		if m.editors.sel != before {
 			m.editorProjects = cursor{}
 		}
@@ -422,7 +422,7 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) tea.Cmd {
 }
 
 func (m *Model) handleHover(x, y int) {
-	if m.layout().tooSmall {
+	if m.layout().TooSmall {
 		return
 	}
 	m.hover = m.frame().Hit(x, y)

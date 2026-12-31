@@ -64,6 +64,9 @@ func (ExecRunner) Run(ctx context.Context, exe string, args []string) ([]byte, [
 	if runErr == nil {
 		return stdout, stderr, 0, nil
 	}
+	if errors.Is(runErr, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+		return stdout, stderr, 0, nil // it did its work; a program it started still holds the output
+	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(runErr, &exitErr) {

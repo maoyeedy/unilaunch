@@ -9,16 +9,11 @@ import (
 	"github.com/maoyeedy/unilaunch/internal/ui"
 )
 
-type field struct{ label, value string }
-
 // drawDetails shows what the selected row has no room for, and what can be
 // done with it.
 func (m Model) drawDetails(f *ui.Frame, lay layout) {
-	if !lay.side && !lay.below {
+	if !lay.Side && !lay.Below {
 		return
-	}
-	if lay.below {
-		f.Rule(m.theme, 0, lay.detailY-1, m.w, ui.None)
 	}
 	if m.tab == tabEditors {
 		if e, ok := m.selectedEditor(); ok {
@@ -31,51 +26,32 @@ func (m Model) drawDetails(f *ui.Frame, lay layout) {
 	}
 }
 
-func (m Model) drawFields(f *ui.Frame, lay layout, y int, fields ...field) int {
-	t, labelW := m.theme, 0
-	for _, fd := range fields {
-		labelW = max(labelW, text.Width(fd.label)+2)
-	}
-	for _, fd := range fields {
-		value := text.Sanitize(fd.value)
-		if value == "" {
-			continue
-		}
-		f.Put(lay.detailX, y, ui.Line(lay.detailW, t.Text(ui.None),
-			ui.Seg{X: 0, Text: fd.label, Style: t.Muted(ui.None)},
-			ui.Seg{X: labelW, Text: text.Truncate(value, lay.detailW-labelW), Style: t.Text(ui.None)},
-		))
-		y++
-	}
-	return y
-}
-
 // drawHeading draws a title and the path under it, and returns the next row.
 // Below the list the selected row right above already is the title.
 func (m Model) drawHeading(f *ui.Frame, lay layout, title, path string) int {
-	t, y := m.theme, lay.detailY
-	if lay.side {
-		f.Put(lay.detailX, y, t.Strong(ui.None).Render(text.Truncate(text.Sanitize(title), lay.detailW)))
+	t, d, y := m.theme, lay.Detail, lay.Detail.Min.Y
+	if lay.Side {
+		f.Put(d.Min.X, y, t.Strong(ui.None).Render(ui.Truncate(text.Sanitize(title), d.Dx())))
 		y++
 	}
-	path = text.TruncateStart(text.Sanitize(text.CompactHome(path, m.cfg.home)), lay.detailW)
-	f.Put(lay.detailX, y, t.Muted(ui.None).Render(path))
-	if lay.side {
+	path = ui.TruncateStart(text.Sanitize(text.CompactHome(path, m.cfg.home)), d.Dx())
+	f.Put(d.Min.X, y, t.Muted(ui.None).Render(path))
+	if lay.Side {
 		y++
 	}
 	return y + 1
 }
 
 func (m Model) drawProjectDetails(f *ui.Frame, lay layout, p core.Project) {
-	t := m.theme
+	t, d := m.theme, lay.Detail
 	y := m.drawHeading(f, lay, p.DisplayTitle(), p.Path)
 	repo := p.RepositoryName
 	if repo != "" && p.OrganizationName != "" {
 		repo = p.OrganizationName + "/" + repo
 	}
-	free := m.drawFields(f, lay, y,
-		field{"Target platform", core.PlatformName(p.BuildTarget)},
-		field{"Repository", repo},
+	free := f.Facts(t, d.Min.X, y, d.Dx(), d.Max.Y,
+		ui.Fact{Label: "Target platform", Value: text.Sanitize(core.PlatformName(p.BuildTarget))},
+		ui.Fact{Label: "Repository", Value: text.Sanitize(repo)},
 	)
 
 	y += 3 // fixed, so the buttons stay put from project to project
@@ -89,75 +65,79 @@ func (m Model) drawProjectDetails(f *ui.Frame, lay layout, p core.Project) {
 	if !m.listActive() {
 		primary = ui.Secondary
 	}
-	x := m.button(f, lay.detailX, y, cmdLaunch, m.launchLabel(p), kind(!p.Missing && !m.isStarting(p), primary)) + 1
-	x = m.button(f, x, y, cmdFolder, lookup(cmdFolder).label, kind(!p.Missing, ui.Secondary)) + 1
-	m.button(f, x, y, cmdSolution, lookup(cmdSolution).label, kind(p.HasSolution, ui.Secondary))
-	if lay.side {
+	x := f.Button(t, d.Min.X, y, "cmd:"+cmdLaunch, m.launchLabel(p), kind(!p.Missing && !m.isStarting(p), primary)) + 1
+	x = f.Button(t, x, y, "cmd:"+cmdFolder, lookup(cmdFolder).label, kind(!p.Missing, ui.Secondary)) + 1
+	f.Button(t, x, y, "cmd:"+cmdSolution, lookup(cmdSolution).label, kind(p.HasSolution, ui.Secondary))
+	if lay.Side {
 		y += 2
 	} else {
 		y = free // there is a spare line above the buttons
 	}
 	limit := 1
-	if lay.side {
+	if lay.Side {
 		limit = 2
 	}
 	say := func(s string, st func(string) string) {
-		for i, line := range wrap(s, lay.detailW, limit) {
-			f.Put(lay.detailX, y+i, st(line))
+		for i, line := range wrap(s, d.Dx(), limit) {
+			f.Put(d.Min.X, y+i, st(line))
 		}
 	}
 	switch {
 	case p.Missing:
 		say("Project folder not found.", func(s string) string { return t.Tone(t.Danger, ui.None).Render(s) })
-	case p.Running && lay.side:
-		m.button(f, lay.detailX, y, cmdClose, lookup(cmdClose).label, ui.Secondary)
+	case p.Running && lay.Side:
+		f.Button(t, d.Min.X, y, "cmd:"+cmdClose, lookup(cmdClose).label, ui.Secondary)
 	case m.snap.EditorMissing(p):
 		say("Unity "+text.Sanitize(p.Version)+" is not installed.", func(s string) string { return t.Tone(t.Warning, ui.None).Render(s) })
 	}
 }
 
 func (m Model) drawEditorDetails(f *ui.Frame, lay layout, e core.Editor) {
-	t := m.theme
+	t, d := m.theme, lay.Detail
 	using := m.projectsUsing(e.Version)
 	y := m.drawHeading(f, lay, core.EditorName(e), editorFolder(e.Location))
-	var fields []field
+	var fields []ui.Fact
 	if m.mixedArch() {
-		fields = append(fields, field{"Architecture", archName(e.Architecture)})
+		fields = append(fields, ui.Fact{Label: "Architecture", Value: text.Sanitize(archName(e.Architecture))})
 	}
-	if !lay.side {
+	if !lay.Side {
 		names := make([]string, len(using))
 		for i, p := range using {
 			names[i] = p.DisplayTitle()
 		}
-		m.drawFields(f, lay, y, append(fields, field{"Projects", strings.Join(names, ", ")})...)
+		f.Facts(t, d.Min.X, y, d.Dx(), d.Max.Y, append(fields, ui.Fact{Label: "Projects", Value: text.Sanitize(strings.Join(names, ", "))})...)
 		return
 	}
-	m.drawFields(f, lay, y, fields...)
-	y = lay.detailY + lay.usingAt - 2
+	f.Facts(t, d.Min.X, y, d.Dx(), d.Max.Y, fields...)
+	y = d.Min.Y + lay.usingAt - 2
 	if len(using) == 0 {
-		f.Put(lay.detailX, y, t.Muted(ui.None).Render("No projects use this version"))
+		f.Put(d.Min.X, y, t.Muted(ui.None).Render("No projects use this version"))
 		return
 	}
 	// The same table as the Projects tab, with one cell of overhang on each
 	// side so that the text stays on the text column.
-	x, w := lay.detailX-1, min(lay.detailW, 56)+2
-	const lastW = 10
-	h := t.Muted(ui.None).Bold(true)
-	f.Put(x, y, ui.Line(w, t.Text(ui.None),
-		ui.Seg{X: 1, Text: "Project", Style: h},
-		ui.Seg{X: w - 1 - len("Modified"), Text: "Modified", Style: h}))
-	f.Rule(t, x, y+1, w, ui.None)
-	for i := m.editorProjects.off; i < min(len(using), m.editorProjects.off+lay.editorProjectRows()); i++ {
+	x, w := d.Min.X-1, min(d.Dx(), 56)+2
+	cols := ui.NewColumns(w)
+	modified := cols.Take(len("Modified"))
+	project := ui.Span{X: 1, W: modified.X - 5}
+	ui.Table{
+		X: x, Y: y, W: w, Rows: lay.editorProjectRows(),
+		Cols: []ui.Column{
+			{Span: project, Title: "Project"},
+			{Span: modified, Title: "Modified", Right: true},
+		},
+		Off: m.editorProjects.off, N: len(using),
+	}.Draw(f, t, func(i, y int) {
 		st := t.Text(ui.None)
 		last, lastStyle := m.lastCell(using[i])
 		if i == m.editorProjects.sel && m.focus == focusEditorProjects {
 			st = t.Selected(m.listActive())
 			lastStyle = st
 		}
-		f.Zone("using:"+strconv.Itoa(i), x, y+2+i-m.editorProjects.off, ui.Line(w, st,
-			ui.Seg{X: 1, Text: text.Truncate(text.Sanitize(using[i].DisplayTitle()), w-lastW-4), Style: st},
-			ui.Seg{X: w - 1 - text.Width(last), Text: last, Style: lastStyle}))
-	}
+		f.Zone("using:"+strconv.Itoa(i), x, y, ui.Line(w, st,
+			ui.Seg{X: project.X, Text: ui.Truncate(text.Sanitize(using[i].DisplayTitle()), project.W), Style: st},
+			ui.Seg{X: modified.X + modified.W - ui.Width(last), Text: last, Style: lastStyle}))
+	})
 }
 
 // editorFolder is the version's folder; the program inside it is the same for
@@ -201,7 +181,7 @@ func wrap(s string, w, limit int) []string {
 		switch {
 		case line == "":
 			line = word
-		case text.Width(line)+1+text.Width(word) <= w:
+		case ui.Width(line)+1+ui.Width(word) <= w:
 			line += " " + word
 		default:
 			lines = append(lines, line)
@@ -210,7 +190,7 @@ func wrap(s string, w, limit int) []string {
 	}
 	lines = append(lines, line)
 	for i := range lines {
-		lines[i] = text.Truncate(lines[i], w)
+		lines[i] = ui.Truncate(lines[i], w)
 	}
 	return lines[:min(len(lines), limit)]
 }

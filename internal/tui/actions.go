@@ -38,7 +38,7 @@ func (m *Model) start(working string, run func(context.Context) error, done done
 func (m *Model) launch(p core.Project) tea.Cmd {
 	title := p.DisplayTitle()
 	if p.Missing {
-		m.dialog = &removeDialog{project: p}
+		m.dialog = newRemoveDialog(p)
 		return nil
 	}
 	if p.Running {
@@ -154,8 +154,24 @@ func (m *Model) finish(msg doneMsg) tea.Cmd {
 	return nil
 }
 
-// startingFor is how long a launched editor may take to show up as running.
+// startingFor is how long a launch is looked at often. A first import can
+// take longer: the project stays Starting and is looked at less often until
+// startingLimit.
 const startingFor = time.Minute
+
+// startingLimit is how long a launched project stays Starting while Unity
+// opens it. A large project's first import can take several minutes before
+// the editor shows up as running.
+const startingLimit = 10 * time.Minute
+
+// How often running editors are looked at: quickly while a first import is
+// likely to finish soon, then less often so a long import does not start the
+// CLI hundreds of times.
+const (
+	startingQuickEvery = 2 * time.Second
+	startingSlowEvery  = 10 * time.Second
+	closeEvery         = 3 * time.Second
+)
 
 type (
 	watchMsg   struct{} // time for another look at what runs
@@ -166,42 +182,86 @@ type (
 	}
 )
 
-func (m Model) isStarting(p core.Project) bool {
+func (m Model) startingAge(p core.Project) (time.Duration, bool) {
 	at, ok := m.starting[core.NormalizePathKey(p.Path)]
-	return ok && !p.Running && m.cfg.now().Sub(at) < startingFor
+	if !ok || p.Running {
+		return 0, false
+	}
+	age := m.cfg.now().Sub(at)
+	if age >= startingLimit {
+		return 0, false
+	}
+	return age, true
+}
+
+func (m Model) isStarting(p core.Project) bool {
+	_, ok := m.startingAge(p)
+	return ok
+}
+
+func (m Model) anyStarting() bool {
+	for _, p := range m.snap.Projects {
+		if m.isStarting(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// lookEvery says how soon to look at running editors again, and whether a
+// look is needed at all.
+func (m Model) lookEvery() (time.Duration, bool) {
+	every, ok := time.Duration(0), false
+	for _, p := range m.snap.Projects {
+		age, starting := m.startingAge(p)
+		if !starting {
+			continue
+		}
+		d := startingSlowEvery
+		if age < startingFor {
+			d = startingQuickEvery
+		}
+		if !ok || d < every {
+			every, ok = d, true
+		}
+	}
+	if m.mayClose() && (!ok || closeEvery < every) {
+		every, ok = closeEvery, true
+	}
+	return every, ok
 }
 
 func (m *Model) watch() tea.Cmd {
 	if m.watching {
 		return nil
 	}
+	every, ok := m.lookEvery()
+	if !ok {
+		return nil
+	}
 	m.watching = true
-	return m.cfg.tick(3*time.Second, func(time.Time) tea.Msg { return watchMsg{} })
+	return m.cfg.tick(every, func(time.Time) tea.Msg { return watchMsg{} })
 }
 
-// check looks again for what the user is waiting to see: a launched editor
-// that comes up, or an open one that closes.
+// check looks again for what the user is waiting to see: a launched project
+// that comes up, or an editor that closes. Only one look runs at a time.
 func (m *Model) check() tea.Cmd {
 	m.watching = false
-	for _, p := range m.snap.Projects {
-		if m.isStarting(p) {
-			if m.working != "" {
-				return m.watch()
-			}
-			return tea.Batch(m.load(true), m.watch())
-		}
+	if !m.anyStarting() && !m.mayClose() {
+		return nil
 	}
-	if !m.mayClose() {
+	if m.looking {
 		return nil
 	}
 	if m.working != "" {
 		return m.watch()
 	}
+	m.looking = true
 	ctx, client, seq := m.ctx, m.client, m.loadSeq
-	return tea.Batch(m.watch(), func() tea.Msg {
+	return func() tea.Msg {
 		running, err := client.ListRunningEditors(ctx)
 		return runningMsg{running, err, seq}
-	})
+	}
 }
 
 // watchFor is how long after the user came back an editor that closes is
@@ -212,21 +272,32 @@ func (m Model) mayClose() bool {
 	return len(m.snap.Running) > 0 && m.cfg.now().Before(m.watchUntil)
 }
 
-// checkRunning loads everything again when an editor has closed.
+// checkRunning loads everything again when a launched project has come up or
+// an editor has closed.
 func (m *Model) checkRunning(msg runningMsg) tea.Cmd {
+	m.looking = false
 	if msg.err != nil || msg.seq != m.loadSeq || m.working != "" {
-		return nil
+		return m.watch()
 	}
 	up := map[string]bool{}
 	for _, r := range msg.running {
 		up[core.NormalizePathKey(r.ProjectPath)] = true
 	}
-	for _, r := range m.snap.Running {
-		if !up[core.NormalizePathKey(r.ProjectPath)] {
-			return m.load(true)
+	changed := false
+	for _, p := range m.snap.Projects {
+		if m.isStarting(p) && up[core.NormalizePathKey(p.Path)] {
+			changed = true
 		}
 	}
-	return nil
+	for _, r := range m.snap.Running {
+		if !up[core.NormalizePathKey(r.ProjectPath)] {
+			changed = true
+		}
+	}
+	if changed {
+		return m.load(true)
+	}
+	return m.watch()
 }
 func (m *Model) fail(text string) tea.Cmd { return m.say(text, true) }
 
@@ -303,7 +374,7 @@ func (m *Model) applyWorkspace(next core.Snapshot, silent bool) tea.Cmd {
 
 	m.loadedAt = m.cfg.now()
 	var watch tea.Cmd
-	if m.mayClose() {
+	if _, ok := m.lookEvery(); ok {
 		watch = m.watch()
 	}
 	if silent {

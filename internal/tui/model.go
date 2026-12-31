@@ -102,6 +102,7 @@ type Model struct {
 
 	starting map[string]time.Time // when each project was launched, until it runs
 	watching bool                 // a watchMsg is on its way
+	looking  bool                 // a look at running editors is on its way
 
 	watchUntil time.Time // until when an editor that closes is looked for
 }
@@ -233,11 +234,11 @@ func (m *Model) activeList() (c *cursor, n, rows int) {
 	lay := m.layout()
 	switch {
 	case m.tab == tabProjects:
-		return &m.projects, len(m.shown), lay.rows
+		return &m.projects, len(m.shown), lay.Rows
 	case m.focus == focusEditorProjects:
 		return &m.editorProjects, len(m.editorProjectList()), lay.editorProjectRows()
 	default:
-		return &m.editors, len(m.snap.Editors), lay.rows
+		return &m.editors, len(m.snap.Editors), lay.Rows
 	}
 }
 
@@ -245,8 +246,8 @@ func (m *Model) activeList() (c *cursor, n, rows int) {
 func (m *Model) fit() {
 	lay := m.layout()
 	using := m.editorProjectList()
-	m.projects.fit(len(m.shown), lay.rows)
-	m.editors.fit(len(m.snap.Editors), lay.rows)
+	m.projects.fit(len(m.shown), lay.Rows)
+	m.editors.fit(len(m.snap.Editors), lay.Rows)
 	m.editorProjects.fit(len(using), lay.editorProjectRows())
 	if m.focus == focusEditorProjects && (len(using) == 0 || lay.editorProjectRows() == 0) {
 		m.setFocus(focusList)

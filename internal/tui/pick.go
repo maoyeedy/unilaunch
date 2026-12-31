@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 
 	tea "charm.land/bubbletea/v2"
@@ -107,9 +106,8 @@ func (m picker) frame() *ui.Frame {
 	n := min(len(m.shown), m.rows())
 	f := ui.NewFrame(w, max(1, n)+2)
 
-	note := fmt.Sprintf("%d of %d", len(m.shown), len(m.snap.Projects))
-	f.Put(1, 0, t.Field(w-2, "/", note, true))
-	drawInput(f, m.search, 1+ui.FieldText, 0, w-2-ui.FieldText-text.Width(note)-3, true)
+	note := ui.Count(len(m.shown), len(m.snap.Projects))
+	f.Search(t, 1, 0, w-2, "", "/", note, m.search, true)
 
 	cols := columnsFor(w)
 	for i := range n {
@@ -117,18 +115,10 @@ func (m picker) frame() *ui.Frame {
 	}
 	enter := ""
 	if p, ok := m.selectedProject(); !ok {
-		f.Put(cols.title.x, 1, t.Muted(ui.None).Render("No project matches"))
+		f.Empty(t, 0, 0, w, "No project matches")
 	} else if !p.Missing {
 		enter = m.enterHint(p)
 	}
-	x := 2
-	for _, h := range []hint{{"", "enter", enter}, {"", "esc", "cancel"}} {
-		if h.label == "" {
-			continue
-		}
-		s := t.Strong(ui.None).Render(h.key) + t.Muted(ui.None).Render(" "+h.label)
-		f.Put(x, f.H-1, s)
-		x += text.Width(s) + 3
-	}
+	f.Footer(t, []ui.Hint{{Key: "enter", Word: enter}, {Key: "esc", Word: "cancel"}}, "", false)
 	return f
 }

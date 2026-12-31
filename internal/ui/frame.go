@@ -15,6 +15,7 @@ import (
 type Frame struct {
 	W, H   int
 	Cursor *tea.Cursor
+	Hover  string // the zone under the pointer
 	layers []*lipgloss.Layer
 }
 

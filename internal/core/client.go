@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// commandTimeout ends a CLI call that hangs, so the app can be used again. The
+// CLI answers in about a second, also when it opens a project.
+const commandTimeout = time.Minute
+
 // Client talks to the unity CLI through a Runner.
 type Client struct {
 	exe    string
@@ -60,6 +64,8 @@ func (c *Client) run(ctx context.Context, args []string) ([]byte, []byte, int, e
 	if runner == nil {
 		runner = ExecRunner{}
 	}
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
 	return runner.Run(ctx, c.exe, args)
 }
 
