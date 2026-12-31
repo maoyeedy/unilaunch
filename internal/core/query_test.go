@@ -23,8 +23,8 @@ func TestNormalizePathKey(t *testing.T) {
 	}{
 		{"", ""},
 		{"   ", ""},
-		{`C:\Games\P\`, lower("c:/games/p")},
-		{"C:/Games/P", lower("c:/games/p")},
+		{`C:\Games\P\`, lower("C:/Games/P")},
+		{"C:/Games/P", lower("C:/Games/P")},
 		{" /a/b/ ", lower("/a/b")},
 		{"/", ""},
 		{`a\b`, lower("a/b")},
