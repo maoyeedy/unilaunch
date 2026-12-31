@@ -95,10 +95,7 @@ type Model struct {
 	menuX  int
 	dialog dialog
 
-	lastClick struct {
-		zone string
-		at   time.Time
-	}
+	clicks ui.Clicks
 
 	starting map[string]time.Time // when each project was launched, until it runs
 	watching bool                 // a watchMsg is on its way

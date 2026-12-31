@@ -2,7 +2,6 @@ package tui
 
 import (
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
@@ -300,24 +299,23 @@ func (m *Model) pickMenu(id string) tea.Cmd {
 	return m.run(id)
 }
 
-const doubleClick = 400 * time.Millisecond
-
-func (m *Model) isDoubleClick(zone string) bool {
-	now := m.cfg.now()
-	double := zone == m.lastClick.zone && now.Sub(m.lastClick.at) <= doubleClick
-	m.lastClick.zone, m.lastClick.at = zone, now
-	if double {
-		m.lastClick.zone = ""
-	}
-	return double
-}
-
 func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 	if m.layout().TooSmall {
 		return nil
 	}
 	zone := m.frame().Hit(msg.X, msg.Y)
 	kind, arg, _ := strings.Cut(zone, ":")
+	if i := atoi(arg); kind == "project" && i >= 0 && i < len(m.shown) {
+		// The row can hold another project by the second press.
+		zone = "project:" + m.shown[i].Path
+	}
+	double := false
+	if msg.Button == tea.MouseLeft {
+		var ok bool
+		if double, ok = m.clicks.Press(zone, msg.X, msg.Y, m.cfg.now()); !ok {
+			return nil
+		}
+	}
 	if m.menu != nil {
 		switch kind {
 		case "menu":
@@ -334,11 +332,11 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 		if msg.Button != tea.MouseLeft {
 			return nil
 		}
-		return m.dialog.click(m, arg)
+		return m.dialog.click(m, arg, double)
 	}
 	switch {
 	case msg.Button == tea.MouseLeft:
-		return m.leftClick(kind, arg)
+		return m.leftClick(kind, arg, double)
 	case msg.Button == tea.MouseRight && kind == "project":
 		m.projects.sel = atoi(arg)
 		m.setFocus(focusList)
@@ -349,7 +347,7 @@ func (m *Model) handleClick(msg tea.MouseClickMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) leftClick(kind, arg string) tea.Cmd {
+func (m *Model) leftClick(kind, arg string, double bool) tea.Cmd {
 	switch kind {
 	case "cmd":
 		return m.run(arg)
@@ -358,7 +356,7 @@ func (m *Model) leftClick(kind, arg string) tea.Cmd {
 	case "project":
 		m.projects.sel = atoi(arg)
 		m.setFocus(focusList)
-		if m.isDoubleClick("project:" + m.selectedPath()) {
+		if double {
 			return m.run(cmdLaunch)
 		}
 	case "editor":
@@ -367,13 +365,13 @@ func (m *Model) leftClick(kind, arg string) tea.Cmd {
 			m.editorProjects = cursor{}
 		}
 		m.setFocus(focusList)
-		if m.isDoubleClick("editor:" + arg) {
+		if double {
 			m.enterEditor()
 		}
 	case "using":
 		m.setFocus(focusEditorProjects)
 		m.editorProjects.sel = atoi(arg)
-		if m.isDoubleClick("using:" + arg) {
+		if double {
 			m.enterEditor()
 		}
 	}
@@ -408,9 +406,13 @@ func (m *Model) handleWheel(msg tea.MouseWheelMsg) tea.Cmd {
 			return a.wheel(d, m.h)
 		}
 	case m.tab == tabProjects:
-		m.projects.scroll(d, len(m.shown), lay.Rows)
-	case lay.Side && msg.X > lay.ListW:
-		m.editorProjects.scroll(d, len(m.editorProjectList()), lay.editorProjectRows())
+		if !lay.OverDetails(msg.X, msg.Y) {
+			m.projects.scroll(d, len(m.shown), lay.Rows)
+		}
+	case lay.OverDetails(msg.X, msg.Y):
+		if rows := lay.editorProjectRows(); rows > 0 {
+			m.editorProjects.scroll(d, len(m.editorProjectList()), rows)
+		}
 	default:
 		before := m.editors.sel
 		m.editors.scroll(d, len(m.snap.Editors), lay.Rows)
