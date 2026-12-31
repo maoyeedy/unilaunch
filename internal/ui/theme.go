@@ -1,8 +1,6 @@
-// Package ui is the design kit for the terminal screens. It is copied as it is
-// into the other farm apps (just ui-kit in the farm), so never edit a copy and
-// import nothing of an app here: colour roles, the
-// few parts every screen is built from, and a frame that remembers what was
-// drawn where so a click always lands on what the user sees.
+// Package ui is the design kit of the owner's terminal apps: colours, controls,
+// lists, dialogs and the layout. It knows nothing about any app. Every app has
+// the same copy; the original is kit/ui in the farm.
 package ui
 
 import (

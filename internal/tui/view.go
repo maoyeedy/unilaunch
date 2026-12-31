@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -13,68 +12,40 @@ import (
 	"github.com/maoyeedy/unilaunch/internal/ui"
 )
 
-// Window sizes.
-const (
-	MinWidth  = 40
-	MinHeight = 20
-	sideWidth = 100 // from here the details sit beside the list, not below it
-)
+// belowRows is the room the details take below the list: rule, three lines,
+// gap, buttons, gap.
+const belowRows = 7
 
 // layout is where things go in a window of the current size.
 type layout struct {
-	tooSmall bool
-	side     bool // details beside the list
-	below    bool // details below the list
-	listW    int  // list columns; the divider or scroll mark is at x = listW
-	headerY  int
-	rowsY    int
-	rows     int
-	detailX  int
-	detailW  int
-	detailY  int
-	usingAt  int // rows from the details top to an editor's projects
+	ui.Layout
+	usingAt int // rows from the details top to an editor's projects
 }
 
-const belowRows = 7 // rule, three lines, gap, buttons, gap
-
 func (m Model) layout() layout {
+	headerY := 2
+	if m.tab == tabProjects {
+		headerY = 4 // the search field comes first
+	}
 	l := layout{
-		tooSmall: m.w < MinWidth || m.h < MinHeight,
-		listW:    m.w - 1,
-		headerY:  2,
-		detailY:  2,
-		usingAt:  5,
+		Layout: ui.LayoutSpec{
+			W: m.w, H: m.h, HeaderY: headerY,
+			ListShare: ui.ListFirst, BelowRows: belowRows,
+			NoDetails: m.hideDetails,
+		}.Layout(),
+		usingAt: 5,
 	}
 	if m.mixedArch() {
 		l.usingAt = 7
 	}
-	if m.tab == tabProjects {
-		l.headerY = 4 // the search field comes first
-	}
-	l.rowsY = l.headerY + 2
-	bottom := m.h - 1
-	switch {
-	case m.hideDetails:
-	case m.w >= sideWidth:
-		l.side = true
-		l.listW = clamp(m.w*3/5, 0, 96)
-		l.detailX = l.listW + 3
-		l.detailW = m.w - l.detailX - 2
-	default:
-		l.below = true
-		bottom -= belowRows
-		l.detailX, l.detailY = 2, bottom+1
-		l.detailW = m.w - 4
-	}
-	l.rows = max(0, bottom-l.rowsY)
 	return l
 }
 
 func (l layout) editorProjectRows() int {
-	if !l.side {
+	if !l.Side {
 		return 0
 	}
-	return max(0, l.rowsY+l.rows-l.detailY-l.usingAt)
+	return max(0, l.RowsY+l.Rows-l.Detail.Min.Y-l.usingAt)
 }
 
 // View renders the current frame.
@@ -93,10 +64,12 @@ func (m Model) View() tea.View {
 func (m Model) frame() *ui.Frame {
 	f := ui.NewFrame(m.w, m.h)
 	lay := m.layout()
-	if lay.tooSmall {
-		msg := fmt.Sprintf("Window too small (%dx%d needed)", MinWidth, MinHeight)
-		f.Put(max(0, (m.w-text.Width(msg))/2), m.h/2, m.theme.Text(ui.None).Render(msg))
+	if lay.TooSmall {
+		f.TooSmall(m.theme)
 		return f
+	}
+	if m.listActive() {
+		f.Hover = m.hover
 	}
 	m.drawTopBar(f)
 	if m.tab == tabProjects {
@@ -105,11 +78,14 @@ func (m Model) frame() *ui.Frame {
 	} else {
 		m.drawEditors(f, lay)
 	}
+	f.Divide(m.theme, lay.Layout)
 	m.drawDetails(f, lay)
-	m.drawFooter(f)
+	msg, failed := m.footer()
+	f.Footer(m.theme, m.hints(), msg, failed)
 	switch {
 	case m.dialog != nil:
 		f.Recede(m.theme)
+		f.Hover = m.hover
 		m.dialog.draw(f, m)
 	case m.menu != nil:
 		m.menu.Draw(f, m.theme)
@@ -117,15 +93,16 @@ func (m Model) frame() *ui.Frame {
 	return f
 }
 
-func (m Model) hovered(id string) bool { return m.hover == id && m.listActive() }
-
-func (m Model) button(f *ui.Frame, x, y int, id, label string, kind ui.ButtonKind) int {
-	zone := "cmd:" + id
-	if kind == ui.Disabled {
-		zone = ""
+func (m Model) footer() (msg string, failed bool) {
+	switch {
+	case m.working != "":
+		msg = m.spin.View() + " " + m.working
+	case m.notice != nil && m.notice.failed:
+		msg, failed = m.notice.text, true
+	case m.notice != nil:
+		msg = m.notice.text
 	}
-	f.Zone(zone, x, y, m.theme.Button(label, kind, m.hovered(zone), ui.None))
-	return x + text.Width(label) + 2
+	return text.Sanitize(msg), failed
 }
 
 func (m Model) drawTopBar(f *ui.Frame) {
@@ -136,137 +113,88 @@ func (m Model) drawTopBar(f *ui.Frame) {
 	}
 	x := 1
 	tab := func(id, label string, n int, open bool) {
-		s := t.Tab(label, strconv.Itoa(n), open, m.hovered("cmd:"+id))
+		s := t.Tab(label, strconv.Itoa(n), open, f.Hover == "cmd:"+id)
 		f.Zone("cmd:"+id, x, 0, s)
-		x += text.Width(s)
+		x += ui.Width(s)
 	}
 	tab(cmdProjects, "Projects", len(m.snap.Projects), m.tab == tabProjects)
 	tab(cmdEditors, "Editors", len(m.snap.Editors), m.tab == tabEditors)
 
 	right := m.w - 1
-	put := func(id string) {
-		label := lookup(id).label
-		if w := text.Width(label) + 2; right-w > x {
-			right -= w
-			m.button(f, right, 0, id, label, ui.Secondary)
-			right--
-		}
+	label := lookup(cmdAdd).label
+	if w := ui.Width(label) + 2; right-w > x {
+		right -= w
+		f.Button(t, right, 0, "cmd:"+cmdAdd, label, ui.Secondary)
+		right--
 	}
-	put(cmdAdd)
 }
 
 func (m Model) drawSearch(f *ui.Frame, lay layout) {
-	t := m.theme
-	focused := m.focus == focusSearch
+	focused := m.focus == focusSearch && m.menu == nil
 	note := ""
-	if m.search.Value() != "" {
-		note = fmt.Sprintf("%d of %d", len(m.shown), len(m.snap.Projects))
+	if len(m.shown) < len(m.snap.Projects) {
+		note = ui.Count(len(m.shown), len(m.snap.Projects))
 	}
-	w := lay.listW - 2
-	f.Zone("cmd:"+cmdSearch, 1, 2, t.Field(w, "/", note, focused))
-	drawInput(f, m.search, 1+ui.FieldText, 2, w-ui.FieldText-text.Width(note)-3, focused && m.menu == nil)
+	f.Search(m.theme, ui.FieldX, 2, lay.ListW-2, "cmd:"+cmdSearch, "/", note, m.search, focused)
 }
 
-// drawList draws a table's header, rule, rows and scroll mark.
-func (m Model) drawList(f *ui.Frame, lay layout, head []ui.Seg, c cursor, n int, row func(i int)) {
-	t := m.theme
-	f.Put(0, lay.headerY, ui.Line(lay.listW, t.Text(ui.None), head...))
-	f.Rule(t, 0, lay.headerY+1, lay.listW, ui.None)
-	if lay.side {
-		for y := 2; y < m.h-1; y++ {
-			f.Put(lay.listW, y, t.Tone(t.Line, ui.None).Render("\u2502"))
-		}
-	}
-	for i := c.off; i < min(n, c.off+lay.rows); i++ {
-		row(i)
-	}
-	if n > lay.rows && lay.rows > 0 {
-		size := max(1, lay.rows*lay.rows/n)
-		top := c.off * (lay.rows - size) / max(1, n-lay.rows)
-		for i := range size {
-			f.Put(lay.listW, lay.rowsY+top+i, t.Muted(ui.None).Render("\u2503"))
-		}
-	}
-}
-
-func (m Model) drawEmpty(f *ui.Frame, lay layout, lines ...string) {
-	for i, s := range lines {
-		st := m.theme.Text(ui.None)
-		if i > 0 {
-			st = m.theme.Muted(ui.None)
-		}
-		f.Put(4, lay.rowsY+1+i, st.Render(text.Truncate(text.Sanitize(s), lay.listW-5)))
-	}
-}
-
-type span struct{ x, w int }
+type projectColumns struct{ title, version, pipeline, modified ui.Span }
 
 // projectColumns lays out the list from the right. Columns that do not fit are
 // left out, and the details then show them instead.
-type projectColumns struct{ title, version, pipeline, modified span }
-
 func columnsFor(w int) projectColumns {
 	var c projectColumns
-	right := w - 1
-	take := func(width int) span {
-		s := span{right - width, width}
-		right = s.x - 2
-		return s
-	}
+	cols := ui.NewColumns(w)
 	if w >= 50 {
-		c.modified = take(10)
+		c.modified = cols.Take(10)
 	}
 	if w >= 68 {
-		c.pipeline = take(10)
+		c.pipeline = cols.Take(10)
 	}
-	c.version = take(16)
-	c.title = span{4, right - 4}
+	c.version = cols.Take(16)
+	c.title = cols.Rest()
 	return c
 }
 
+// sortID gives a core sort column its id in ui.Table. Zero means "does not
+// sort" there, but SortRecent is zero in core.
+func sortID(col core.SortColumn) int {
+	if col == core.SortRecent {
+		return int(core.SortPipeline) + 1
+	}
+	return int(col)
+}
+
+func sortColumn(id int) core.SortColumn {
+	if id == sortID(core.SortRecent) {
+		return core.SortRecent
+	}
+	return core.SortColumn(id)
+}
+
 func (m Model) drawProjects(f *ui.Frame, lay layout) {
-	t, cols := m.theme, columnsFor(lay.listW)
-	m.drawList(f, lay, nil, m.projects, len(m.shown), func(i int) {
-		f.Zone("project:"+strconv.Itoa(i), 0, lay.rowsY+i-m.projects.off, m.projectRow(i, cols, lay.listW))
+	t, cols := m.theme, columnsFor(lay.ListW)
+	ui.Table{
+		Y: lay.HeaderY, W: lay.ListW, Rows: lay.Rows,
+		Cols: []ui.Column{
+			{Span: cols.title, Title: "Project", Sort: sortID(core.SortTitle)},
+			{Span: cols.version, Title: "Editor version", Sort: sortID(core.SortVersion)},
+			{Span: cols.pipeline, Title: "Pipeline", Sort: sortID(core.SortPipeline)},
+			{Span: cols.modified, Title: "Modified", Right: true, Sort: sortID(core.SortRecent)},
+		},
+		Sort: sortID(m.sortCol), Desc: m.sortDesc,
+		Off: m.projects.off, N: len(m.shown),
+	}.Draw(f, t, func(i, y int) {
+		f.Zone("project:"+strconv.Itoa(i), 0, y, m.projectRow(i, cols, lay.ListW))
 	})
-	type column struct {
-		label string
-		sort  core.SortColumn
-		span
-	}
-	for _, c := range []column{
-		{"Project", core.SortTitle, cols.title},
-		{"Editor version", core.SortVersion, cols.version},
-		{"Pipeline", core.SortPipeline, cols.pipeline},
-		{"Modified", core.SortRecent, cols.modified},
-	} {
-		if c.w == 0 {
-			continue
-		}
-		label, st := c.label, t.Muted(ui.None)
-		if c.sort == m.sortCol {
-			mark := " \u25b4"
-			if m.sortDesc {
-				mark = " \u25be"
-			}
-			label, st = label+mark, t.Strong(ui.None)
-		}
-		pad := text.PadRight
-		if c.sort == core.SortRecent {
-			pad = text.PadLeft
-		}
-		f.Zone("sort:"+strconv.Itoa(int(c.sort)), c.x, lay.headerY, st.Bold(true).Render(pad(label, c.w)))
-	}
-	if len(m.shown) > 0 {
-		return
-	}
 	switch {
+	case len(m.shown) > 0:
 	case m.search.Value() != "":
-		m.drawEmpty(f, lay, "No project matches \""+text.Sanitize(m.search.Value())+"\"", "Press esc to clear the search")
+		f.Empty(t, 0, lay.RowsY, lay.ListW, "No project matches \""+text.Sanitize(m.search.Value())+"\"", "Press esc to clear the search")
 	case m.snap.ProjectsErr != nil:
-		m.drawEmpty(f, lay, "Could not load projects", errMessage(m.snap.ProjectsErr), "Press r to try again")
+		f.Empty(t, 0, lay.RowsY, lay.ListW, "Could not load projects", text.Sanitize(errMessage(m.snap.ProjectsErr)), "Press r to try again")
 	default:
-		m.drawEmpty(f, lay, "No projects yet", "Press a to add a Unity project folder")
+		f.Empty(t, 0, lay.RowsY, lay.ListW, "No projects yet", "Press a to add a Unity project folder")
 	}
 }
 
@@ -300,18 +228,18 @@ func (m Model) projectRow(i int, cols projectColumns, w int) string {
 	}
 	segs := make([]ui.Seg, 0, 5)
 	if p.IsFavorite {
-		segs = append(segs, ui.Seg{X: 2, Text: "\u2605", Style: star})
+		segs = append(segs, ui.Seg{X: ui.StarX, Text: "\u2605", Style: star})
 	}
-	segs = append(segs, ui.Seg{X: cols.title.x, Text: text.Truncate(text.Sanitize(p.DisplayTitle()), cols.title.w), Style: title})
-	if cols.modified.w == 0 && (p.Missing || p.Running) {
+	segs = append(segs, ui.Seg{X: ui.TextX, Text: ui.Truncate(text.Sanitize(p.DisplayTitle()), cols.title.W), Style: title})
+	if cols.modified.W == 0 && (p.Missing || p.Running) {
 		ver, version = last, lastStyle
 	}
-	segs = append(segs, ui.Seg{X: cols.version.x, Text: text.Truncate(ver, cols.version.w), Style: version})
-	if cols.pipeline.w > 0 {
-		segs = append(segs, ui.Seg{X: cols.pipeline.x, Text: text.Truncate(text.Sanitize(core.PipelineName(p.RenderPipeline)), cols.pipeline.w), Style: second})
+	segs = append(segs, ui.Seg{X: cols.version.X, Text: ui.Truncate(ver, cols.version.W), Style: version})
+	if cols.pipeline.W > 0 {
+		segs = append(segs, ui.Seg{X: cols.pipeline.X, Text: ui.Truncate(text.Sanitize(core.PipelineName(p.RenderPipeline)), cols.pipeline.W), Style: second})
 	}
-	if cols.modified.w > 0 {
-		x := cols.modified.x + cols.modified.w - text.Width(last)
+	if cols.modified.W > 0 {
+		x := cols.modified.X + cols.modified.W - ui.Width(last)
 		segs = append(segs, ui.Seg{X: x, Text: last, Style: lastStyle})
 	}
 	return ui.Line(w, base, segs...)
@@ -324,18 +252,29 @@ func versionText(p core.Project) string {
 	return text.Sanitize(p.Version)
 }
 
+func editorColumns(w int) (version, modules, projects ui.Span) {
+	const modulesX = 28
+	cols := ui.NewColumns(w)
+	projects = cols.Take(len("Projects"))
+	if w-1-len("Projects")-modulesX >= 12 {
+		modules = cols.Take(w - 1 - len("Projects") - modulesX - 2)
+	}
+	version = cols.Rest()
+	return
+}
+
 func (m Model) drawEditors(f *ui.Frame, lay layout) {
 	t := m.theme
-	const versionX, modulesX = 4, 28
-	countX := lay.listW - 1 - len("Projects")
-	h := t.Muted(ui.None).Bold(true)
-	head := []ui.Seg{{X: versionX, Text: "Version", Style: h}}
-	wide := countX-modulesX >= 12
-	if wide {
-		head = append(head, ui.Seg{X: modulesX, Text: "Modules", Style: h})
-	}
-	head = append(head, ui.Seg{X: countX, Text: "Projects", Style: h})
-	m.drawList(f, lay, head, m.editors, len(m.snap.Editors), func(i int) {
+	versionCol, modules, projects := editorColumns(lay.ListW)
+	ui.Table{
+		Y: lay.HeaderY, W: lay.ListW, Rows: lay.Rows,
+		Cols: []ui.Column{
+			{Span: versionCol, Title: "Version"},
+			{Span: modules, Title: "Modules"},
+			{Span: projects, Title: "Projects", Right: true},
+		},
+		Off: m.editors.off, N: len(m.snap.Editors),
+	}.Draw(f, t, func(i, y int) {
 		e := m.snap.Editors[i]
 		base, second := t.Text(ui.None), t.Muted(ui.None)
 		state := second
@@ -347,25 +286,25 @@ func (m Model) drawEditors(f *ui.Frame, lay layout) {
 			second, state = base, base
 		}
 		version := text.Sanitize(e.Version)
-		segs := []ui.Seg{{X: versionX, Text: version, Style: base}}
+		segs := []ui.Seg{{X: ui.TextX, Text: version, Style: base}}
 		if s := editorState(e); s != "" {
-			segs = append(segs, ui.Seg{X: versionX + text.Width(version) + 2, Text: s, Style: state})
+			segs = append(segs, ui.Seg{X: ui.TextX + ui.Width(version) + 2, Text: s, Style: state})
 		}
-		if wide {
-			segs = append(segs, ui.Seg{X: modulesX, Text: text.Truncate(text.Sanitize(core.ModuleNames(e)), countX-modulesX-2), Style: second})
+		if modules.W > 0 {
+			segs = append(segs, ui.Seg{X: modules.X, Text: ui.Truncate(text.Sanitize(core.ModuleNames(e)), modules.W), Style: second})
 		}
 		n := strconv.Itoa(len(m.projectsUsing(e.Version)))
-		segs = append(segs, ui.Seg{X: lay.listW - 1 - len(n), Text: n, Style: second})
-		f.Zone("editor:"+strconv.Itoa(i), 0, lay.rowsY+i-m.editors.off, ui.Line(lay.listW, base, segs...))
+		segs = append(segs, ui.Seg{X: projects.X + projects.W - ui.Width(n), Text: n, Style: second})
+		f.Zone("editor:"+strconv.Itoa(i), 0, y, ui.Line(lay.ListW, base, segs...))
 	})
 	if len(m.snap.Editors) > 0 {
 		return
 	}
 	if m.snap.EditorsErr != nil {
-		m.drawEmpty(f, lay, "Could not load editors", errMessage(m.snap.EditorsErr), "Press r to try again")
+		f.Empty(t, 0, lay.RowsY, lay.ListW, "Could not load editors", text.Sanitize(errMessage(m.snap.EditorsErr)), "Press r to try again")
 		return
 	}
-	m.drawEmpty(f, lay, "No Unity editors installed", "Install one from Unity Hub, then press r")
+	f.Empty(t, 0, lay.RowsY, lay.ListW, "No Unity editors installed", "Install one from Unity Hub, then press r")
 }
 
 func editorState(e core.Editor) string {
@@ -378,70 +317,33 @@ func editorState(e core.Editor) string {
 	return ""
 }
 
-func (m Model) drawFooter(f *ui.Frame) {
-	t, y := m.theme, m.h-1
-	f.Put(0, y, t.Text(t.Surface).Render(strings.Repeat(" ", m.w)))
-
-	msg, st := "", t.Text(t.Surface)
-	switch {
-	case m.working != "":
-		msg = m.spin.View() + " " + m.working
-	case m.notice != nil && m.notice.failed:
-		msg, st = m.notice.text, t.Tone(t.Danger, t.Surface)
-	case m.notice != nil:
-		msg = m.notice.text
-	}
-	right := m.w - 2
-	if msg != "" {
-		msg = text.Truncate(text.Sanitize(msg), m.w-4)
-		right -= text.Width(msg)
-		f.Put(right, y, st.Render(msg))
-		right -= 3
-	}
-	x := 2
-	for _, h := range m.hints() {
-		s := t.Strong(t.Surface).Render(h.key) + t.Muted(t.Surface).Render(" "+h.label)
-		if x+text.Width(s) > right {
-			break
-		}
-		zone := ""
-		if h.id != "" {
-			zone = "cmd:" + h.id
-		}
-		f.Zone(zone, x, y, s)
-		x += text.Width(s) + 3
-	}
-}
-
-type hint struct{ id, key, label string }
-
 // hints are the few keys worth knowing here. Everything else is in the menu,
 // next to its key.
-func (m Model) hints() []hint {
+func (m Model) hints() []ui.Hint {
 	enter := "launch"
 	if p, ok := m.selectedProject(); ok {
 		enter = m.enterHint(p)
 	}
-	of := func(ids ...string) (out []hint) {
+	of := func(ids ...string) (out []ui.Hint) {
 		for _, id := range ids {
 			c := lookup(id)
-			out = append(out, hint{id, c.shown(), c.hint})
+			out = append(out, ui.Hint{ID: "cmd:" + id, Key: c.shown(), Word: c.hint})
 		}
 		return out
 	}
 	switch {
 	case m.focus == focusSearch && len(m.shown) == 0:
-		return []hint{{"", "esc", "clear"}}
+		return []ui.Hint{{Key: "esc", Word: "clear"}}
 	case m.focus == focusSearch:
-		return []hint{{"", "enter", enter}, {"", "up/down", "select"}, {"", "esc", "clear"}}
+		return []ui.Hint{{Key: "enter", Word: enter}, {Key: "up/down", Word: "select"}, {Key: "esc", Word: "clear"}}
 	case m.tab == tabProjects && len(m.shown) == 0:
-		return of(cmdSearch, cmdHelp, cmdQuit)
+		return of(cmdSearch, cmdHelp)
 	case m.focus == focusEditorProjects:
-		return append([]hint{{"", "enter", "go to project"}, {"", "esc", "back"}}, of(cmdHelp, cmdQuit)...)
+		return append([]ui.Hint{{Key: "enter", Word: "go to project"}, {Key: "esc", Word: "back"}}, of(cmdHelp)...)
 	case m.tab == tabEditors && m.layout().editorProjectRows() > 0:
-		return append([]hint{{"", "enter", "choose project"}}, of(cmdSwitch, cmdHelp, cmdQuit)...)
+		return append([]ui.Hint{{Key: "enter", Word: "choose project"}}, of(cmdSwitch, cmdHelp)...)
 	case m.tab == tabEditors:
-		return of(cmdSwitch, cmdHelp, cmdQuit)
+		return of(cmdSwitch, cmdHelp)
 	}
-	return append([]hint{{cmdLaunch, "enter", enter}}, of(cmdSearch, cmdMenu, cmdHelp, cmdQuit)...)
+	return append([]ui.Hint{{ID: "cmd:" + cmdLaunch, Key: "enter", Word: enter}}, of(cmdSearch, cmdMenu, cmdHelp)...)
 }

@@ -9,11 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Width returns the display width of s in terminal cells, ignoring ANSI escapes.
-func Width(s string) int {
-	return ansi.StringWidth(s)
-}
-
 func isForbiddenRune(r rune) bool {
 	if r < 0x20 || r == 0x7f {
 		return true
@@ -76,112 +71,14 @@ func Sanitize(s string) string {
 		b.WriteRune(r)
 	}
 	out := b.String()
-	rawWidth := Width(s)
-	if Width(out) > rawWidth {
+	rawWidth := ansi.StringWidth(s)
+	if ansi.StringWidth(out) > rawWidth {
 		if rawWidth <= 0 {
 			return ""
 		}
 		return ansi.Truncate(out, rawWidth, "")
 	}
 	return out
-}
-
-// Truncate shortens s to at most maxWidth display cells, appending "..." when truncated.
-func Truncate(s string, maxWidth int) string {
-	if maxWidth <= 0 {
-		return ""
-	}
-	if Width(s) <= maxWidth {
-		return s
-	}
-	if maxWidth <= 3 {
-		return ansi.Truncate(s, maxWidth, "")
-	}
-	return ansi.Truncate(s, maxWidth, "...")
-}
-
-type token struct {
-	text  string
-	width int
-}
-
-func tokenize(s string) []token {
-	tokens := make([]token, 0, len(s))
-	var state byte
-	for len(s) > 0 {
-		seq, width, n, nextState := ansi.DecodeSequence(s, state, nil)
-		if n <= 0 {
-			n = 1
-			seq = s[:1]
-			width = 0
-		}
-		tokens = append(tokens, token{text: seq, width: width})
-		s = s[n:]
-		state = nextState
-	}
-	return tokens
-}
-
-// TruncateStart shortens s from the left to at most maxWidth display cells, prefixing "...".
-func TruncateStart(s string, maxWidth int) string {
-	if maxWidth <= 0 {
-		return ""
-	}
-	if Width(s) <= maxWidth {
-		return s
-	}
-	prefix := "..."
-	target := maxWidth - 3
-	if maxWidth <= 3 {
-		prefix = ""
-		target = maxWidth
-	}
-	tokens := tokenize(s)
-	start := len(tokens)
-	used := 0
-	for i := len(tokens) - 1; i >= 0; i-- {
-		if tokens[i].width > 0 {
-			if used+tokens[i].width > target {
-				break
-			}
-			used += tokens[i].width
-		}
-		start = i
-	}
-	var b strings.Builder
-	b.WriteString(prefix)
-	for i := start; i < len(tokens); i++ {
-		b.WriteString(tokens[i].text)
-	}
-	return b.String()
-}
-
-// PadRight truncates and pads s with spaces to width display cells.
-func PadRight(s string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	if Width(s) > width {
-		s = Truncate(s, width)
-	}
-	if diff := width - Width(s); diff > 0 {
-		s += strings.Repeat(" ", diff)
-	}
-	return s
-}
-
-// PadLeft truncates from the left and pads s with spaces to width display cells.
-func PadLeft(s string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	if Width(s) > width {
-		s = TruncateStart(s, width)
-	}
-	if diff := width - Width(s); diff > 0 {
-		s = strings.Repeat(" ", diff) + s
-	}
-	return s
 }
 
 func nextLine(s string) (line, rest string, ok bool) {

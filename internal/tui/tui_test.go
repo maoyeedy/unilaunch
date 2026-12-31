@@ -204,7 +204,7 @@ func TestCommandsHaveDistinctKeys(t *testing.T) {
 func TestNavigation(t *testing.T) {
 	f := newFixture(t, benchSnapshot(50))
 	f.resize(120, 30)
-	rows := f.m.layout().rows
+	rows := f.m.layout().Rows
 	for _, tc := range []struct {
 		keys string
 		want int
@@ -275,6 +275,10 @@ func TestClicks(t *testing.T) {
 	if f.m.sortCol != core.SortTitle || f.m.sortDesc {
 		t.Fatal("a column title sorts")
 	}
+	f.click("sort:" + strconv.Itoa(sortID(core.SortRecent)))
+	if f.m.sortCol != core.SortRecent || !f.m.sortDesc {
+		t.Fatal("the Modified column sorts")
+	}
 	f.click("cmd:" + cmdSearch)
 	if f.m.focus != focusSearch {
 		t.Fatal("the search field takes focus")
@@ -296,6 +300,13 @@ func TestClicks(t *testing.T) {
 	f.click("dialog")
 	if f.m.dialog != nil {
 		t.Fatal("a click closes the help")
+	}
+	f.keys("d")
+	f.zone("dialog:yes")
+	f.zone("dialog:no")
+	f.click("dialog:no")
+	if f.m.dialog != nil {
+		t.Fatal("Cancel closes the remove dialog")
 	}
 }
 
@@ -897,10 +908,16 @@ func TestLaunchStaysOpenAndShowsTheStart(t *testing.T) {
 		t.Error("still looking after the editor came up")
 	}
 
-	// An editor that never comes up can be launched again.
-	f.m.starting[core.NormalizePathKey("/home/tester/UnityProjects/Echo")] = f.clock.Now()
+	// An editor that never comes up stays Starting through the quick look
+	// window and can be launched again after the limit.
+	echo := core.Project{Path: "/home/tester/UnityProjects/Echo"}
+	f.m.starting[core.NormalizePathKey(echo.Path)] = f.clock.Now()
 	f.clock.Advance(startingFor)
-	if f.m.isStarting(core.Project{Path: "/home/tester/UnityProjects/Echo"}) || f.send(watchMsg{}) != nil {
+	if !f.m.isStarting(echo) {
+		t.Error("Starting ended after the first minute of a long import")
+	}
+	f.clock.Advance(startingLimit - startingFor)
+	if f.m.isStarting(echo) || f.send(watchMsg{}) != nil {
 		t.Error("starting for ever")
 	}
 }
@@ -956,5 +973,199 @@ func TestClosedEditorIsNoticedWithoutAnotherVisit(t *testing.T) {
 	f.clock.Advance(watchFor)
 	if f.send(watchMsg{}) != nil || f.m.watching {
 		t.Error("looking for ever")
+	}
+}
+
+// --- starting --------------------------------------------------------------------
+
+func runningEnvelope(paths ...string) []byte {
+	items := make([]any, len(paths))
+	for i, p := range paths {
+		items[i] = map[string]any{"projectPath": p, "version": "6000.0.32f1", "pid": 7}
+	}
+	return mustJSON(map[string]any{"success": true, "command": "editors", "data": map[string]any{"items": items}})
+}
+
+func serveStarting(f *fixture, snap core.Snapshot, running func() []byte) {
+	f.runner.SetHandler(func(args []string) ([]byte, []byte, int, error) {
+		switch {
+		case argsContain(args, "projects", "--all"):
+			return projectsEnvelope(snap.Projects), nil, 0, nil
+		case argsContain(args, "editors", "-i"):
+			return editorsEnvelope(snap.Editors), nil, 0, nil
+		case argsContain(args, "editors", "running"):
+			return running(), nil, 0, nil
+		}
+		return defaultFakeResult(args), nil, 0, nil
+	})
+}
+
+func openCalls(f *fixture) (n int) {
+	for _, c := range f.runner.Calls() {
+		if argsContain(c.args, "open") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestStartingLastsWhileTheFirstImportIsLong(t *testing.T) {
+	snap := goldenSnapshot()
+	snap.Running = nil
+	running := runningEnvelope()
+	f := newFixture(t, snap)
+	serveStarting(f, snap, func() []byte { return running })
+	f.resize(120, 30)
+	f.keys("down") // Cinder
+	f.process(f.key("enter"))
+	p, _ := f.m.selectedProject()
+	if !f.m.isStarting(p) {
+		t.Fatal("the launched project is not Starting")
+	}
+
+	// Past the old one-minute mark Unity is still importing.
+	f.clock.Advance(2 * time.Minute)
+	p, _ = f.m.selectedProject()
+	if !f.m.isStarting(p) {
+		t.Fatal("Starting ended after a minute while Unity was still importing")
+	}
+	before := openCalls(f)
+	f.process(f.key("enter"))
+	if got := f.noticeText(); got != "Cinder is already starting" {
+		t.Fatalf("enter on a Starting project: notice %q", got)
+	}
+	if after := openCalls(f); after != before {
+		t.Fatalf("%d launches while Starting", after-before)
+	}
+
+	// Once the editor appears the row becomes Running.
+	running = runningEnvelope("/home/tester/work/Cinder")
+	f.process(f.send(watchMsg{}))
+	p, _ = f.m.selectedProject()
+	if !p.Running || f.m.isStarting(p) {
+		t.Fatalf("after the editor came up: Running=%v Starting=%v", p.Running, f.m.isStarting(p))
+	}
+}
+
+func TestStartingLooksOftenThenRarely(t *testing.T) {
+	snap := goldenSnapshot()
+	snap.Running = nil
+	running := runningEnvelope()
+	f := newFixture(t, snap)
+	serveStarting(f, snap, func() []byte { return running })
+	f.resize(120, 30)
+	f.keys("down")
+	f.process(f.key("enter"))
+
+	lastLook := func() time.Duration {
+		f.ticker.mu.Lock()
+		defer f.ticker.mu.Unlock()
+		for i := len(f.ticker.reqs) - 1; i >= 0; i-- {
+			if _, ok := f.ticker.reqs[i].fn(time.Time{}).(watchMsg); ok {
+				return f.ticker.reqs[i].d
+			}
+		}
+		t.Fatal("no watch tick")
+		return 0
+	}
+	if d := lastLook(); d != startingQuickEvery {
+		t.Fatalf("first look in %v, want %v", d, startingQuickEvery)
+	}
+
+	f.clock.Advance(30 * time.Second)
+	look := f.send(watchMsg{})
+	if look == nil {
+		t.Fatal("no look while Starting")
+	}
+	if second := f.send(watchMsg{}); second != nil {
+		t.Fatal("two looks ran at once")
+	}
+	f.process(look)
+	if d := lastLook(); d != startingQuickEvery {
+		t.Fatalf("look within the first minute in %v, want %v", d, startingQuickEvery)
+	}
+
+	f.clock.Advance(31 * time.Second)
+	look = f.send(watchMsg{})
+	if look == nil {
+		t.Fatal("no look after the first minute")
+	}
+	f.process(look)
+	if d := lastLook(); d != startingSlowEvery {
+		t.Fatalf("look after the first minute in %v, want %v", d, startingSlowEvery)
+	}
+}
+
+func TestStartingStopsAtTheLimit(t *testing.T) {
+	snap := goldenSnapshot()
+	snap.Running = nil
+	running := runningEnvelope()
+	f := newFixture(t, snap)
+	serveStarting(f, snap, func() []byte { return running })
+	f.resize(120, 30)
+	f.keys("down")
+	f.process(f.key("enter"))
+
+	f.clock.Advance(startingLimit - time.Second)
+	if p, _ := f.m.selectedProject(); !f.m.isStarting(p) {
+		t.Fatal("Starting ended before the limit")
+	}
+	f.clock.Advance(time.Second)
+	if p, _ := f.m.selectedProject(); f.m.isStarting(p) {
+		t.Fatal("Starting lasted past the limit")
+	}
+	if cmd := f.send(watchMsg{}); cmd != nil || f.m.watching {
+		t.Error("still looking after the limit")
+	}
+}
+
+func TestLaunchFailureEndsStartingAtOnce(t *testing.T) {
+	snap := goldenSnapshot()
+	snap.Running = nil
+	f := newFixture(t, snap)
+	f.resize(120, 30)
+	f.runner.SetHandler(func([]string) ([]byte, []byte, int, error) { return cliFailure("no license"), nil, 1, nil })
+	f.keys("down")
+	f.process(f.key("enter"))
+	if p, _ := f.m.selectedProject(); f.m.isStarting(p) || len(f.m.starting) != 0 {
+		t.Fatal("a failed launch left the project Starting")
+	}
+	if f.m.watching {
+		t.Fatal("a failed launch started looking")
+	}
+
+	// The next launch works and shows Starting.
+	serveStarting(f, snap, func() []byte { return runningEnvelope() })
+	f.process(f.key("enter"))
+	if p, _ := f.m.selectedProject(); !f.m.isStarting(p) {
+		t.Fatal("could not launch again after a failure")
+	}
+}
+
+func TestClosedAfterRunningIsNotStartingAgain(t *testing.T) {
+	snap := goldenSnapshot()
+	snap.Running = nil
+	running := runningEnvelope()
+	f := newFixture(t, snap)
+	serveStarting(f, snap, func() []byte { return running })
+	f.resize(120, 30)
+	f.keys("down")
+	f.process(f.key("enter"))
+
+	f.clock.Advance(2 * time.Minute)
+	running = runningEnvelope("/home/tester/work/Cinder")
+	f.process(f.send(watchMsg{}))
+	p, _ := f.m.selectedProject()
+	if !p.Running || f.m.isStarting(p) {
+		t.Fatalf("the editor did not come up: Running=%v Starting=%v", p.Running, f.m.isStarting(p))
+	}
+
+	// Once it has been seen running, closing it shows its age, not Starting.
+	running = runningEnvelope()
+	f.clock.Advance(10 * time.Second)
+	f.process(f.send(tea.FocusMsg{}))
+	p, _ = f.m.selectedProject()
+	if p.Running || f.m.isStarting(p) {
+		t.Fatalf("after the editor closed: Running=%v Starting=%v", p.Running, f.m.isStarting(p))
 	}
 }

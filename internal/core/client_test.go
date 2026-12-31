@@ -470,3 +470,22 @@ func TestLoadAllFailures(t *testing.T) {
 		t.Fatal("LoadedAt is zero")
 	}
 }
+
+// A CLI that hangs must not keep the app busy for ever.
+func TestEveryCommandHasADeadline(t *testing.T) {
+	r := runnerFunc(func(ctx context.Context, _ string, _ []string) ([]byte, []byte, int, error) {
+		at, ok := ctx.Deadline()
+		if left := time.Until(at); !ok || left > commandTimeout || left < commandTimeout-10*time.Second {
+			t.Errorf("deadline %v, %v", at, ok)
+		}
+		return nil, nil, -1, context.DeadlineExceeded
+	})
+	_, err := NewClient("unity", r).ListProjects(context.Background())
+	requireCLIError(t, err, "TIMEOUT", "Unity CLI command timed out.")
+}
+
+type runnerFunc func(context.Context, string, []string) ([]byte, []byte, int, error)
+
+func (f runnerFunc) Run(ctx context.Context, exe string, args []string) ([]byte, []byte, int, error) {
+	return f(ctx, exe, args)
+}
