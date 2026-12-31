@@ -142,6 +142,7 @@ func (m *Model) finish(msg doneMsg) tea.Cmd {
 		return m.fail(msg.failure + ": " + errMessage(msg.err))
 	case msg.reload:
 		m.doneText, m.selectPath = msg.done, msg.selected
+		m.watchUntil = m.cfg.now().Add(watchFor)
 		if msg.launched != "" {
 			m.starting[core.NormalizePathKey(msg.launched)] = m.cfg.now()
 			return tea.Batch(m.load(false), m.watch())
@@ -156,8 +157,14 @@ func (m *Model) finish(msg doneMsg) tea.Cmd {
 // startingFor is how long a launched editor may take to show up as running.
 const startingFor = time.Minute
 
-// startingMsg asks whether the launched editors are running by now.
-type startingMsg struct{}
+type (
+	watchMsg   struct{} // time for another look at what runs
+	runningMsg struct {
+		running []core.RunningEditor
+		err     error
+		seq     int
+	}
+)
 
 func (m Model) isStarting(p core.Project) bool {
 	at, ok := m.starting[core.NormalizePathKey(p.Path)]
@@ -169,10 +176,12 @@ func (m *Model) watch() tea.Cmd {
 		return nil
 	}
 	m.watching = true
-	return m.cfg.tick(3*time.Second, func(time.Time) tea.Msg { return startingMsg{} })
+	return m.cfg.tick(3*time.Second, func(time.Time) tea.Msg { return watchMsg{} })
 }
 
-func (m *Model) checkStarting() tea.Cmd {
+// check looks again for what the user is waiting to see: a launched editor
+// that comes up, or an open one that closes.
+func (m *Model) check() tea.Cmd {
 	m.watching = false
 	for _, p := range m.snap.Projects {
 		if m.isStarting(p) {
@@ -182,9 +191,43 @@ func (m *Model) checkStarting() tea.Cmd {
 			return tea.Batch(m.load(true), m.watch())
 		}
 	}
-	return nil
+	if !m.mayClose() {
+		return nil
+	}
+	if m.working != "" {
+		return m.watch()
+	}
+	ctx, client, seq := m.ctx, m.client, m.loadSeq
+	return tea.Batch(m.watch(), func() tea.Msg {
+		running, err := client.ListRunningEditors(ctx)
+		return runningMsg{running, err, seq}
+	})
 }
 
+// watchFor is how long after the user came back an editor that closes is
+// noticed. Its window goes some seconds before its process does.
+const watchFor = time.Minute
+
+func (m Model) mayClose() bool {
+	return len(m.snap.Running) > 0 && m.cfg.now().Before(m.watchUntil)
+}
+
+// checkRunning loads everything again when an editor has closed.
+func (m *Model) checkRunning(msg runningMsg) tea.Cmd {
+	if msg.err != nil || msg.seq != m.loadSeq || m.working != "" {
+		return nil
+	}
+	up := map[string]bool{}
+	for _, r := range msg.running {
+		up[core.NormalizePathKey(r.ProjectPath)] = true
+	}
+	for _, r := range m.snap.Running {
+		if !up[core.NormalizePathKey(r.ProjectPath)] {
+			return m.load(true)
+		}
+	}
+	return nil
+}
 func (m *Model) fail(text string) tea.Cmd { return m.say(text, true) }
 
 func (m *Model) say(text string, failed bool) tea.Cmd {
@@ -206,6 +249,7 @@ func (m *Model) load(silent bool) tea.Cmd {
 // returned loads again when the user comes back to the terminal, because they
 // may have been in Unity or Hub.
 func (m *Model) returned() tea.Cmd {
+	m.watchUntil = m.cfg.now().Add(watchFor)
 	if m.working != "" || m.cfg.now().Sub(m.loadedAt) < 2*time.Second {
 		return nil
 	}
@@ -258,20 +302,24 @@ func (m *Model) applyWorkspace(next core.Snapshot, silent bool) tea.Cmd {
 	m.keepMenu(path)
 
 	m.loadedAt = m.cfg.now()
+	var watch tea.Cmd
+	if m.mayClose() {
+		watch = m.watch()
+	}
 	if silent {
-		return nil
+		return watch
 	}
 	done := m.doneText
 	m.working, m.doneText, m.selectPath = "", "", ""
 	switch {
 	case done != "" && failure != nil:
-		return m.fail(done + ", but could not refresh: " + errMessage(first))
+		return tea.Batch(watch, m.fail(done+", but could not refresh: "+errMessage(first)))
 	case done != "":
-		return m.say(done, false)
+		return tea.Batch(watch, m.say(done, false))
 	case failure != nil:
-		return m.fail("Could not refresh: " + errMessage(first))
+		return tea.Batch(watch, m.fail("Could not refresh: "+errMessage(first)))
 	}
-	return nil
+	return watch
 }
 
 // keepMenu brings an open menu up to date after a reload. It closes when its

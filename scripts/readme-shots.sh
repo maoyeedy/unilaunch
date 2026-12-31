@@ -15,7 +15,7 @@ tmp=$(mktemp -d)
 case $(uname -s) in MINGW* | MSYS* | CYGWIN*) tmp=$(cygpath -m "$tmp") ;; esac
 trap 'rm -rf "$tmp"' EXIT
 
-for shot in main-latte main-mocha menu-latte narrow-latte pick-latte; do
+for shot in main-latte; do
   bun scripts/capture/run.ts --scene "${shot%-*}" --theme "${shot##*-}" --scale 2 --out "$tmp" >/dev/null
   # No dithering: it speckles flat areas.
   magick "$tmp/$shot.png" -filter Lanczos -resize 75% +dither -colors 256 "$out/$shot.png"

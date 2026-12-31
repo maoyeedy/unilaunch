@@ -29,7 +29,8 @@ A change to `internal/ui` reaches the other apps with `just ui-kit` in the farm.
   cancelled, like `fzf`. It is our own because Charm's `huh` has no columns, needs `/` to filter and
   does not cancel on `esc`.
 - The list loads again without a sign when the user comes back to the terminal, so there is no
-  Refresh button. `r` stays for terminals that do not report focus.
+  Refresh button. For a minute after that it notices an editor that closes, because Unity's process
+  ends some seconds after its window. `r` stays for terminals that do not report focus.
 - Enter on a project whose folder is missing asks whether to remove it from Hub, with Cancel as the
   default. Command Palette's Projects for Unity does the same.
 

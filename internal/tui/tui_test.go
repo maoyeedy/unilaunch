@@ -888,18 +888,73 @@ func TestLaunchStaysOpenAndShowsTheStart(t *testing.T) {
 
 	running = []byte(`{"success":true,"data":{"items":[{"projectPath":"/home/tester/work/Cinder","version":"6000.0.32f1","pid":7}]}}`)
 	f.clock.Advance(3 * time.Second)
-	f.process(f.send(startingMsg{}))
+	f.process(f.send(watchMsg{}))
 	if p, _ := f.m.selectedProject(); !p.Running || f.m.isStarting(p) {
 		t.Fatalf("%+v", p)
 	}
-	if f.send(startingMsg{}) != nil {
+	f.clock.Advance(watchFor)
+	if f.send(watchMsg{}) != nil {
 		t.Error("still looking after the editor came up")
 	}
 
 	// An editor that never comes up can be launched again.
 	f.m.starting[core.NormalizePathKey("/home/tester/UnityProjects/Echo")] = f.clock.Now()
 	f.clock.Advance(startingFor)
-	if f.m.isStarting(core.Project{Path: "/home/tester/UnityProjects/Echo"}) || f.send(startingMsg{}) != nil {
+	if f.m.isStarting(core.Project{Path: "/home/tester/UnityProjects/Echo"}) || f.send(watchMsg{}) != nil {
 		t.Error("starting for ever")
+	}
+}
+
+// Unity's window closes some seconds before its process ends, so the look on
+// coming back still finds it running.
+func TestClosedEditorIsNoticedWithoutAnotherVisit(t *testing.T) {
+	f := newFixture(t, goldenSnapshot())
+	f.resize(120, 30)
+	const up = `{"success":true,"data":{"items":[{"projectPath":"/home/tester/work/Cinder","version":"6000.0.32f1","pid":7}]}}`
+	running, loads := []byte(up), 0
+	f.runner.SetHandler(func(args []string) ([]byte, []byte, int, error) {
+		switch {
+		case argsContain(args, "projects", "--all"):
+			loads++
+			return projectsEnvelope(goldenSnapshot().Projects), nil, 0, nil
+		case argsContain(args, "editors", "running"):
+			return running, nil, 0, nil
+		case argsContain(args, "editors", "-i"):
+			return editorsEnvelope(goldenSnapshot().Editors), nil, 0, nil
+		}
+		return defaultFakeResult(args), nil, 0, nil
+	})
+	isRunning := func() bool {
+		for _, p := range f.m.snap.Projects {
+			if p.Running {
+				return true
+			}
+		}
+		return false
+	}
+	f.clock.Advance(time.Minute)
+	f.process(f.send(tea.FocusMsg{}))
+	if !isRunning() || !f.m.watching {
+		t.Fatal("must keep looking while an editor runs")
+	}
+	f.clock.Advance(3 * time.Second)
+	f.process(f.send(watchMsg{}))
+	if !isRunning() || loads != 1 {
+		t.Fatalf("%d full loads while nothing changed", loads)
+	}
+	running = []byte(`{"success":true,"data":{"items":[]}}`)
+	f.clock.Advance(3 * time.Second)
+	f.process(f.send(watchMsg{}))
+	if isRunning() || loads != 2 || f.m.notice != nil {
+		t.Fatalf("running %v after %d loads, notice %v", isRunning(), loads, f.m.notice)
+	}
+
+	// An editor that stays open is not looked at for ever.
+	running = []byte(up)
+	f.clock.Advance(time.Minute)
+	f.process(f.send(tea.FocusMsg{}))
+	f.clock.Advance(watchFor)
+	if f.send(watchMsg{}) != nil || f.m.watching {
+		t.Error("looking for ever")
 	}
 }
