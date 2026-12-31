@@ -230,13 +230,18 @@ func (m Model) projectRow(i int, cols projectColumns, w int) string {
 	if p.IsFavorite {
 		segs = append(segs, ui.Seg{X: ui.StarX, Text: "\u2605", Style: star})
 	}
-	segs = append(segs, ui.Seg{X: ui.TextX, Text: ui.Truncate(text.Sanitize(p.DisplayTitle()), cols.title.W), Style: title})
+	query := strings.TrimSpace(m.search.Value())
+	name := ui.Truncate(text.Sanitize(p.DisplayTitle()), cols.title.W)
+	segs = append(segs, ui.Seg{X: ui.TextX, Text: name, Style: title, Marks: ui.Marks(name, query)})
+	ver = ui.Truncate(ver, cols.version.W)
+	verMarks := ui.Marks(ver, query)
 	if cols.modified.W == 0 && (p.Missing || p.Running) {
-		ver, version = last, lastStyle
+		ver, version, verMarks = ui.Truncate(last, cols.version.W), lastStyle, nil
 	}
-	segs = append(segs, ui.Seg{X: cols.version.X, Text: ui.Truncate(ver, cols.version.W), Style: version})
+	segs = append(segs, ui.Seg{X: cols.version.X, Text: ver, Style: version, Marks: verMarks})
 	if cols.pipeline.W > 0 {
-		segs = append(segs, ui.Seg{X: cols.pipeline.X, Text: ui.Truncate(text.Sanitize(core.PipelineName(p.RenderPipeline)), cols.pipeline.W), Style: second})
+		pipeline := ui.Truncate(text.Sanitize(core.PipelineName(p.RenderPipeline)), cols.pipeline.W)
+		segs = append(segs, ui.Seg{X: cols.pipeline.X, Text: pipeline, Style: second, Marks: ui.Marks(pipeline, query)})
 	}
 	if cols.modified.W > 0 {
 		x := cols.modified.X + cols.modified.W - ui.Width(last)

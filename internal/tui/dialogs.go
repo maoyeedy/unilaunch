@@ -18,7 +18,7 @@ import (
 type dialog interface {
 	draw(f *ui.Frame, m Model)
 	key(m *Model, msg tea.KeyPressMsg) tea.Cmd
-	click(m *Model, part string) tea.Cmd
+	click(m *Model, part string, double bool) tea.Cmd
 }
 
 // --- remove ------------------------------------------------------------------
@@ -48,7 +48,7 @@ func (d *removeDialog) key(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return d.answer(m, d.confirm.Key(msg.String()))
 }
 
-func (d *removeDialog) click(m *Model, part string) tea.Cmd {
+func (d *removeDialog) click(m *Model, part string, _ bool) tea.Cmd {
 	return d.answer(m, d.confirm.Click("dialog:"+part))
 }
 
@@ -87,7 +87,7 @@ func (helpDialog) key(m *Model, _ tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (helpDialog) click(m *Model, _ string) tea.Cmd {
+func (helpDialog) click(m *Model, _ string, _ bool) tea.Cmd {
 	m.dialog = nil
 	return nil
 }
@@ -449,7 +449,7 @@ func (d *addDialog) add(m *Model, path string) tea.Cmd {
 	return m.add(path)
 }
 
-func (d *addDialog) click(m *Model, part string) tea.Cmd {
+func (d *addDialog) click(m *Model, part string, double bool) tea.Cmd {
 	d.after = nil
 	switch part {
 	case "":
@@ -465,7 +465,7 @@ func (d *addDialog) click(m *Model, part string) tea.Cmd {
 		}
 		cmd := d.pick(atoi(part), m.h)
 		d.setFocus(addList)
-		if m.isDoubleClick("dialog:" + d.path()) {
+		if double {
 			return d.open(m)
 		}
 		return cmd
